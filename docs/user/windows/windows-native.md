@@ -70,8 +70,10 @@ When you embed the library and drive a server from your own event loop, COM port
 ## How it is tested
 
 The unit and integration tests run natively on Windows (every network mode, the command line, the
-Python package and the pymodbus interoperability script) and again under Wine on Linux. Only the tests
-that need a PTY or termios stay Linux-only.
+Python package and the pymodbus interoperability script) and again under Wine on Linux. COM ports are
+tested under Wine, where two linked Linux PTYs play a null-modem cable between COM5 and COM6: a server
+on one end, a client on the other, in RTU and ASCII. Only the tests that need a PTY or termios stay
+Linux-only.
 
 ## See also
 

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Cross-compiles mogbus for Windows (MinGW-w64), runs the unit tests under Wine and checks
-# mogbus.exe against Linux clients. CI and humans run the same script, on any host (or container)
+# Cross-compiles mogbus for Windows (MinGW-w64), runs the unit tests under Wine (COM ports
+# included, through Wine links to a PTY pair) and checks mogbus.exe against Linux clients. CI and humans run the same script, on any host (or container)
 # that has x86_64-w64-mingw32-gcc, make, wine, python3 and a native C compiler (the native
 # mogbus is the --health client). Run from anywhere; it works in the repository root.
 #
@@ -31,6 +31,7 @@ done
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/win32_check.XXXXXX")
 export WINEPREFIX=$tmp/prefix
 mogbus_pid=''
+pair_pid=''
 stop_server() {
 	if [ -n "$mogbus_pid" ]; then
 		kill -INT "$mogbus_pid" 2>/dev/null || true
@@ -40,6 +41,7 @@ stop_server() {
 }
 cleanup() {
 	stop_server
+	[ -z "$pair_pid" ] || kill "$pair_pid" 2>/dev/null || true
 	wineserver -k >/dev/null 2>&1 || true
 	rm -rf "$tmp"
 }
@@ -148,6 +150,17 @@ step "unsupported modes fail with a clear message"
 printf '(server (mode rtu-pty))\n(device (name "p") (unit-id 1) (holding 0 (static 1)))\n' >"$tmp/pty.scm"
 if "$WINE" ./mogbus.exe "$tmp/pty.scm" >"$tmp/pty.log" 2>&1; then fail "rtu-pty started on Windows"; fi
 grep -q 'not available on Windows' "$tmp/pty.log" || { cat "$tmp/pty.log" >&2; fail "rtu-pty: unclear message"; }
+
+step "COM ports: RTU and ASCII between COM5 and COM6 (Wine links to a bridged PTY pair)"
+python3 tools/serial_pair.py --wine-prefix "$WINEPREFIX" --com 5,6 >"$tmp/pair.txt" </dev/null &
+pair_pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/pair.txt" ] && break; sleep 0.2; done
+[ -s "$tmp/pair.txt" ] || fail "serial_pair.py did not start"
+MOGBUS_TEST_SERIAL_PAIR=COM5,COM6 "$WINE" ./mogbus-tests.exe -s tests/serial_pair.c ||
+	fail "serial_pair suite over COM5/COM6"
+kill "$pair_pid" 2>/dev/null || true
+wait "$pair_pid" 2>/dev/null || true
+pair_pid=''
 
 # --- interop -----------------------------------------------------------------------------------
 if [ -n "${PYMODBUS:-}" ]; then

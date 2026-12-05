@@ -572,7 +572,9 @@ serial adapters through usbipd-win).
   `Local\\mogbus-stop-<pid>` and a thread that waits for it; signalling it is the same as Ctrl-C and
   needs no shared console (the test harness uses it, `tests/tests_utils/test_support_win32.c`).
 - Tests: `TESTS_POSIX_ONLY` in the Makefile lists only what needs a PTY or termios (`ascii_cli.c`,
-  `rtu_cli.c`, `rtu_server.c`, `serial.c`) plus the TLS client. Everything else builds for Windows:
+  `rtu_cli.c`, `rtu_server.c`, `serial.c`) plus the TLS client. Everything else builds for Windows,
+  including `tests/serial_pair.c` (a server on one end of a null-modem pair and a client on the other,
+  RTU and ASCII; the round trips run only when `MOGBUS_TEST_SERIAL_PAIR="A,B"` names the two ends).
   `tests/tests_utils/test_support.c` is the portable half (sockets, frames, free ports) and
   `test_support_win32.c` the Windows half (`CreateProcess` with only the three standard handles
   inherited and a kill-on-close job object instead of `fork`, the stop event instead of `SIGTERM`,
@@ -588,7 +590,8 @@ serial adapters through usbipd-win).
   tests and examples against `mogbus.dll` (`PYTHON=python`), and the pymodbus interop against
   `mogbus.exe` in all six network modes. Job `windows-cross` stays: it is the quick Linux-hosted
   cross-build check (`tools/win32_check.sh`: unit tests under Wine, `mogbus.exe` in every mode with the native
-  `--health`, `modbus_probe.py` and pymodbus), it needs no Windows runner and it is what to run locally
+  `--health`, `modbus_probe.py` and pymodbus, and the `serial_pair` suite over COM5/COM6, which
+  `tools/serial_pair.py --wine-prefix DIR --com 5,6` links to two bridged PTYs), it needs no Windows runner and it is what to run locally
   without Windows. Both are gated by the `changes` job like the other build jobs.
 - Release: `make PLATFORM=win32 CROSS= WITH_TLS=0 dist` writes `dist/mogbus-<version>-windows-x86_64.zip`
   (`tools/make_zip.py`: sorted entries, `SOURCE_DATE_EPOCH` timestamps, fixed modes; PE links use
