@@ -495,7 +495,7 @@ step_connect(client_t* c)
 			c->op        = OP_SEND;
 			return MOGBUS_PENDING;
 		}
-		c->tls = net_tls_client_conn_new(&c->tls_ctx, (int)c->sock, c->tls_name);
+		c->tls = net_tls_client_conn_new(&c->tls_ctx, c->sock, c->tls_name);
 		if (!c->tls)
 		{
 			fail(c, MOGBUS_ERR_IO, "TLS: %s", c->tls_ctx.error);

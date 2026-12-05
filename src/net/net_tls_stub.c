@@ -33,9 +33,9 @@ net_tls_client_ctx_init(net_tls_ctx_t* ctx, const net_tls_client_config_t* confi
 }
 
 net_tls_conn_t*
-net_tls_client_conn_new(net_tls_ctx_t* ctx, int fd, const char* server_name)
+net_tls_client_conn_new(net_tls_ctx_t* ctx, os_socket_t sock, const char* server_name)
 {
-	(void)fd;
+	(void)sock;
 	(void)server_name;
 	tls_unavailable(ctx->error, sizeof(ctx->error));
 	return NULL;
@@ -57,9 +57,9 @@ net_tls_ctx_close(net_tls_ctx_t* ctx)
 }
 
 net_tls_conn_t*
-net_tls_conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms)
+net_tls_conn_new(net_tls_ctx_t* ctx, os_socket_t sock, u64 handshake_deadline_ms)
 {
-	(void)fd;
+	(void)sock;
 	(void)handshake_deadline_ms;
 	tls_unavailable(ctx->error, sizeof(ctx->error));
 	return NULL;

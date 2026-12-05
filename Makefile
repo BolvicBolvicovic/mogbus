@@ -129,7 +129,15 @@ REPRO_FLAGS = -ffile-prefix-map=$(CURDIR)=.
 GIT_REVISION ?= $(shell git describe --always --dirty 2>/dev/null)
 REV_STAMP   = .revision
 INC         = -I. -Isrc -Iinclude
+# A Windows build asks the cross toolchain's pkg-config (MSYS2 has CROSS= and plain pkg-config), so
+# WITH_TLS=auto never picks the host's OpenSSL; it links -static, so it needs the static library list.
+ifeq ($(PLATFORM),win32)
+PKG_CONFIG  ?= $(CROSS)pkg-config
+PKG_STATIC  = --static
+else
 PKG_CONFIG  ?= pkg-config
+PKG_STATIC  =
+endif
 
 # WITH_TLS=auto (default) enables TLS only when OpenSSL development files are
 # available. WITH_TLS=1 is an explicit request and fails early otherwise;
@@ -163,7 +171,7 @@ LIBS        += -lws2_32
 endif
 ifeq ($(WITH_TLS),1)
 OPENSSL_CFLAGS := $(shell $(PKG_CONFIG) --cflags openssl)
-OPENSSL_LIBS   := $(shell $(PKG_CONFIG) --libs openssl)
+OPENSSL_LIBS   := $(shell $(PKG_CONFIG) $(PKG_STATIC) --libs openssl)
 TLS_CFLAGS     += $(OPENSSL_CFLAGS)
 LIBS           += $(OPENSSL_LIBS)
 endif
@@ -235,10 +243,9 @@ TEST_SRCS   := $(filter-out tests/actions.c tests/config.c tests/remote.c tests/
                             tests/machine_e2e.c tests/ascii_tcp_server.c tests/rtu_tcp_server.c tests/tcp_family_server.c \
                             tests/udp_server.c tests/udp_modes.c tests/%_udp_server.c tests/tests_utils/test_config.c,$(TEST_SRCS))
 endif
-# These need a PTY or termios (no PTY exists on Windows) or the TLS client; everything else builds for
-# Windows through tests/tests_utils/test_support_win32.c and the POSIX name shims in
-# tests/tests_utils/compat/ (docs/dev/architecture.md).
-TESTS_POSIX_ONLY = tests/remote.c tests/ascii_cli.c tests/rtu_cli.c tests/rtu_server.c tests/serial.c tests/tests_utils/tls_client.c
+# These need a PTY or termios (no PTY exists on Windows); everything else builds for Windows through
+# tests/tests_utils/test_support_win32.c and the POSIX name shims in tests/tests_utils/compat/ (docs/dev/architecture.md).
+TESTS_POSIX_ONLY = tests/remote.c tests/ascii_cli.c tests/rtu_cli.c tests/rtu_server.c tests/serial.c
 ifeq ($(PLATFORM),win32)
 TEST_SRCS   := $(filter-out $(TESTS_POSIX_ONLY),$(TEST_SRCS))
 endif
@@ -364,9 +371,10 @@ endif
 
 # -pie is for executables only; relro/now stay.
 ifeq ($(PLATFORM),win32)
-# mogbus.dll plus its import library; libgcc is linked statically so the DLL needs nothing from MinGW.
+# mogbus.dll plus its import library; libgcc and OpenSSL are linked statically so the DLL needs nothing
+# from MinGW.
 $(LIB_SHARED): $(BUILD_STAMP) $(LIB_OBJS)
-	$(CC) $(CFLAGS) $(REPRO_FLAGS) -shared -static-libgcc -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -Wl,--dynamicbase,--nxcompat,--high-entropy-va,--no-insert-timestamp $(filter-out $(BUILD_STAMP),$^) -o $@ $(LIBS)
+	$(CC) $(CFLAGS) $(REPRO_FLAGS) -shared -static -Wl,--out-implib,$(LIB_IMPORT) $(LDFLAGS) -Wl,--dynamicbase,--nxcompat,--high-entropy-va,--no-insert-timestamp $(filter-out $(BUILD_STAMP),$^) -o $@ $(LIBS)
 else
 $(LIB_SHARED): $(BUILD_STAMP) $(LIB_OBJS)
 	$(CC) $(CFLAGS) $(REPRO_FLAGS) -shared -Wl,-soname,$@ $(filter-out -pie,$(LDFLAGS)) -Wl,-z,relro,-z,now $(filter-out $(BUILD_STAMP),$^) -o $@ $(LIBS)

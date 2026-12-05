@@ -17,7 +17,8 @@ experimental [native Windows build](windows-native.md) of the network modes and 
 
 Pick Docker Desktop when the simulator only has to answer over the network. For a serial adapter the
 simplest route is the native build, which opens the COM port as Windows sees it. Pick WSL2 when you
-need TLS, a PTY, or want to edit and rebuild mogbus on Linux.
+need a PTY, TLS without building mogbus yourself (the native release zip has no TLS yet), or want to
+edit and rebuild mogbus on Linux.
 
 ## Next steps
 

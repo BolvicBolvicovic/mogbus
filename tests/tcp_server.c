@@ -705,6 +705,15 @@ TEST(NetTlsClientDisconnectDuringDelayedResponse)
 		   "TLS client: %s", tls_client_error());
 
 	usleep(50000);
+	/* An abortive close (RST): a FIN is a half-close, and the server keeps a half-closed
+	 * connection to finish its reply. Linux resets a socket closed with unread data (the
+	 * TLS 1.3 session tickets) anyway; Windows sends a FIN. */
+	{
+		struct linger abort_close = { .l_onoff = 1, .l_linger = 0 };
+
+		ASSERT_EQ(setsockopt(client.fd, SOL_SOCKET, SO_LINGER, &abort_close,
+				     sizeof(abort_close)), 0);
+	}
 	tls_client_close(&client);
 	/* Reconnect before the queued 300 ms reply becomes due, with a timeout
 	 * shorter than the remaining delay. */

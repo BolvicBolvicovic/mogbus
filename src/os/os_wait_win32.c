@@ -40,10 +40,21 @@ socket_revents(os_wait_entry_t* e)
 	/* WSAPoll reports a peer's FIN (half-close) as POLLHUP; poll() reports POLLIN (read
 	 * returns 0) and keeps POLLHUP for a fully closed connection. Servers rely on that to
 	 * finish a pending response after a client's shutdown(SHUT_WR), also while they wait with
-	 * no events; a dead peer shows up as POLLERR or as a failed send. */
+	 * no events. WSAPoll reports a reset as POLLHUP too, where poll() adds POLLERR, so a peek
+	 * tells them apart: a FIN reads 0 bytes, a reset fails. */
 	else if ((e->revents & POLLHUP) &&
 		 !(e->revents & POLLERR))
-		e->revents = (e->revents & ~POLLHUP) | (e->events & OS_WAIT_IN);
+	{
+		char	byte;
+		int	saved = WSAGetLastError();
+
+		if (recv((SOCKET)e->fd, &byte, 1, MSG_PEEK) < 0 &&
+		    WSAGetLastError() != WSAEWOULDBLOCK)
+			e->revents |= POLLERR;
+		else
+			e->revents = (e->revents & ~POLLHUP) | (e->events & OS_WAIT_IN);
+		WSASetLastError(saved);
+	}
 	return e->revents != 0;
 }
 

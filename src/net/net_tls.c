@@ -47,7 +47,7 @@ sock_write(BIO* bio, const char* buf, int len)
 	s64 n;
 
 	BIO_clear_retry_flags(bio);
-	n = os_socket_send((os_socket_t)(intptr_t)BIO_get_data(bio), buf, (u32)len);
+	n = os_socket_send((os_socket_t)(uintptr_t)BIO_get_data(bio), buf, (u32)len);
 	if (n < 0 && os_retry())
 		BIO_set_retry_write(bio);
 	return n < 0 ? -1 : (int)n;
@@ -59,7 +59,7 @@ sock_read(BIO* bio, char* buf, int len)
 	s64 n;
 
 	BIO_clear_retry_flags(bio);
-	n = os_socket_recv((os_socket_t)(intptr_t)BIO_get_data(bio), buf, (u32)len);
+	n = os_socket_recv((os_socket_t)(uintptr_t)BIO_get_data(bio), buf, (u32)len);
 	if (n < 0 && os_retry())
 		BIO_set_retry_read(bio);
 	return n < 0 ? -1 : (int)n;
@@ -223,7 +223,7 @@ net_tls_client_ctx_init(net_tls_ctx_t* out, const net_tls_client_config_t* confi
 }
 
 static net_tls_conn_t*
-conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms, const char* server_name)
+conn_new(net_tls_ctx_t* ctx, os_socket_t sock, u64 handshake_deadline_ms, const char* server_name)
 {
 	net_tls_conn_t* conn = NULL;
 	SSL*		ssl;
@@ -255,7 +255,7 @@ conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms, const char* serv
 		SSL_free(ssl);
 		return NULL;
 	}
-	BIO_set_data(bio, (void*)(intptr_t)fd);
+	BIO_set_data(bio, (void*)(uintptr_t)sock);
 	BIO_set_init(bio, 1);
 	SSL_set_bio(ssl, bio, bio);
 	if (server_name)
@@ -264,7 +264,7 @@ conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms, const char* serv
 		bool ok = os_ip_is_literal(server_name) ?
 			  X509_VERIFY_PARAM_set1_ip_asc(param, server_name) == 1 :
 			  (SSL_set_tlsext_host_name(ssl, server_name) == 1 &&
-			   SSL_set1_host(ssl, server_name) == 1);
+			   X509_VERIFY_PARAM_set1_host(param, server_name, 0) == 1);
 
 		if (!ok)
 		{
@@ -285,15 +285,15 @@ conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms, const char* serv
 }
 
 net_tls_conn_t*
-net_tls_conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms)
+net_tls_conn_new(net_tls_ctx_t* ctx, os_socket_t sock, u64 handshake_deadline_ms)
 {
-	return conn_new(ctx, fd, handshake_deadline_ms, NULL);
+	return conn_new(ctx, sock, handshake_deadline_ms, NULL);
 }
 
 net_tls_conn_t*
-net_tls_client_conn_new(net_tls_ctx_t* ctx, int fd, const char* server_name)
+net_tls_client_conn_new(net_tls_ctx_t* ctx, os_socket_t sock, const char* server_name)
 {
-	return conn_new(ctx, fd, 0, server_name);
+	return conn_new(ctx, sock, 0, server_name);
 }
 
 static inline void

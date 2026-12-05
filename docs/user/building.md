@@ -56,6 +56,9 @@ A no-TLS build rejects `(tls ...)` at config load time with `built without TLS s
 `make WITH_TLS=0 CC=clang` work as expected. Documentation examples containing `(tls ...)` are skipped
 by `tools/check_docs.sh examples` when checking a no-TLS binary.
 
+`pkg-config` is `PKG_CONFIG` (default `pkg-config`; for `PLATFORM=win32` the cross toolchain's
+`$(CROSS)pkg-config`, see [Native Windows build](windows/windows-native.md)).
+
 ## Config loader: `WITH_CONFIG`
 
 `WITH_CONFIG=1|0` (default `1`) controls the config file loader. `make WITH_CONFIG=0` compiles without

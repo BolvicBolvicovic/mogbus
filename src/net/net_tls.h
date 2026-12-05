@@ -13,6 +13,7 @@
 #include "build_config.h"
 #include "mogbus.h"
 #include "vlib/c_types.h"
+#include "os/os_socket.h"
 #include "os/os_wait.h"
 #include <stdbool.h>
 
@@ -113,7 +114,7 @@ bool		net_tls_client_ctx_init(net_tls_ctx_t* ctx, const net_tls_client_config_t*
  * checked against the certificate's IP addresses); a DNS name is also sent as SNI. NULL and
  * ctx->error on failure.
  */
-net_tls_conn_t*	net_tls_client_conn_new(net_tls_ctx_t* ctx, int fd, const char* server_name);
+net_tls_conn_t*	net_tls_client_conn_new(net_tls_ctx_t* ctx, os_socket_t sock, const char* server_name);
 
 /**
  * @brief Closes any live sessions and frees the OpenSSL context.
@@ -127,7 +128,7 @@ void		net_tls_ctx_close(net_tls_ctx_t* ctx);
  *
  * The handshake deadline is measured from accept; 0 disables it. NULL and ctx->error on failure.
  */
-net_tls_conn_t*	net_tls_conn_new(net_tls_ctx_t* ctx, int fd, u64 handshake_deadline_ms);
+net_tls_conn_t*	net_tls_conn_new(net_tls_ctx_t* ctx, os_socket_t sock, u64 handshake_deadline_ms);
 /** @brief Sends a best-effort close_notify, then frees the session. */
 void		net_tls_conn_close(net_tls_conn_t* conn);
 

@@ -566,13 +566,17 @@ serial adapters through usbipd-win).
   to this platform and the Linux build keeps the format checks; `_FORTIFY_SOURCE=2` and
   `-fstack-protector-strong` link against MinGW's static libssp; `mogbus.exe` links `-static` with
   `--dynamicbase --nxcompat --high-entropy-va`, next to `libmogbus.win32.a`, `mogbus.dll` (+
-  `libmogbus.dll.a`) and `mogbus-tests.exe`. TLS is not ported (`net_tls.c` is POSIX only, Windows
-  builds use `net_tls_stub.c`).
+  `libmogbus.dll.a`) and `mogbus-tests.exe`. `mogbus.dll` links `-static` too, so OpenSSL and
+  the MinGW runtime are inside it.
+- TLS: `net_tls.c` is the same file on both platforms (its BIO does I/O through `os_socket_send()`/
+  `os_socket_recv()` on an `os_socket_t`). `PKG_CONFIG` defaults to `$(CROSS)pkg-config`, so
+  `WITH_TLS=auto` never picks the build host's OpenSSL for a cross build, and the OpenSSL libraries
+  come from `pkg-config --static` because every Windows link is static.
 - Stop request: besides the console events, `os_console_on_stop()` creates the named event
   `Local\\mogbus-stop-<pid>` and a thread that waits for it; signalling it is the same as Ctrl-C and
   needs no shared console (the test harness uses it, `tests/tests_utils/test_support_win32.c`).
 - Tests: `TESTS_POSIX_ONLY` in the Makefile lists only what needs a PTY or termios (`ascii_cli.c`,
-  `rtu_cli.c`, `rtu_server.c`, `serial.c`) plus the TLS client. Everything else builds for Windows:
+  `rtu_cli.c`, `rtu_server.c`, `serial.c`). Everything else builds for Windows:
   `tests/tests_utils/test_support.c` is the portable half (sockets, frames, free ports) and
   `test_support_win32.c` the Windows half (`CreateProcess` with only the three standard handles
   inherited and a kill-on-close job object instead of `fork`, the stop event instead of `SIGTERM`,
@@ -583,12 +587,13 @@ serial adapters through usbipd-win).
   and the wait-status macros (a status is the plain exit code) onto Winsock. Tests that only make
   sense on Linux (`/proc`, `RLIMIT_NOFILE`, a forked child that receives SIGTERM) are guarded by
   `#ifndef _WIN32` inside their file. Test-only code may include OS headers; the `src/os` rule is for `src/`.
-- CI: job `windows-native` (`windows-latest`, MSYS2 MinGW-w64 with `CROSS=` empty) builds, runs
+- CI: job `windows-native` (`windows-latest`, MSYS2 MinGW-w64 with `CROSS=` empty and MSYS2's
+  OpenSSL, `WITH_TLS=1`) builds, checks that `mogbus.exe` and `mogbus.dll` import no `lib*.dll`, runs
   the C tests through the same `tools/run_tests.sh` (MSYS2 `timeout`/`xargs`), the Python package
   tests and examples against `mogbus.dll` (`PYTHON=python`), and the pymodbus interop against
   `mogbus.exe` in all six network modes. Job `windows-cross` stays: it is the quick Linux-hosted
   cross-build check (`tools/win32_check.sh`: unit tests under Wine, `mogbus.exe` in every mode with the native
-  `--health`, `modbus_probe.py` and pymodbus), it needs no Windows runner and it is what to run locally
+  `--health`, `modbus_probe.py` and pymodbus, with `WITH_TLS=0`), it needs no Windows runner and it is what to run locally
   without Windows. Both are gated by the `changes` job like the other build jobs.
 - Release: `make PLATFORM=win32 CROSS= WITH_TLS=0 dist` writes `dist/mogbus-<version>-windows-x86_64.zip`
   (`tools/make_zip.py`: sorted entries, `SOURCE_DATE_EPOCH` timestamps, fixed modes; PE links use

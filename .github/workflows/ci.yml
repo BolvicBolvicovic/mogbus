@@ -234,7 +234,8 @@ jobs:
         with:
           submodules: true
 
-      # MinGW-w64 gcc, make and Python from MSYS2 (the same toolchain as the Wine cross build).
+      # MinGW-w64 gcc, make, OpenSSL and Python from MSYS2 (the same toolchain as the Wine cross build).
+      # This job builds with TLS (OpenSSL linked statically); windows-cross covers WITH_TLS=0.
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: MINGW64
@@ -242,17 +243,23 @@ jobs:
           install: >-
             make
             mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-python
 
       - name: Build mogbus.exe, mogbus.dll and the test binary
-        run: make -j4 PLATFORM=win32 CROSS= WITH_TLS=0 all lib mogbus-tests.exe
+        run: make -j4 PLATFORM=win32 CROSS= WITH_TLS=1 all lib mogbus-tests.exe
 
       # tools/run_tests.sh runs under MSYS2 with no Wine wrapper: the tests run natively.
       - name: Unit and integration tests
-        run: make PLATFORM=win32 CROSS= WITH_TLS=0 WINE= tests WHAT=c
+        run: make PLATFORM=win32 CROSS= WITH_TLS=1 WINE= tests WHAT=c
+
+      # OpenSSL and the MinGW runtime are linked in: neither file may import a lib*.dll.
+      - name: mogbus.exe and mogbus.dll import only system DLLs
+        run: "! objdump -p mogbus.exe mogbus.dll | grep -i 'DLL Name: lib'"
 
       - name: Python package tests and examples
-        run: make PLATFORM=win32 CROSS= WITH_TLS=0 PYTHON=python python-tests python-examples
+        run: make PLATFORM=win32 CROSS= WITH_TLS=1 PYTHON=python python-tests python-examples
 
       - name: pymodbus interoperability
         run: |

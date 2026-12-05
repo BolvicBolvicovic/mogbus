@@ -16,7 +16,8 @@ outstanding work is listed here. When an item is done, document it there and rem
   - COM port tests: a suite with a server and a client on the two ends of a null-modem pair, run in
     CI under Wine (two bridged PTYs linked as COM ports) and natively with a com0com pair on
     `windows-latest`; there is no PTY on Windows.
-  - OpenSSL (or Schannel) for TLS.
+  - TLS in the Windows release zip: `make dist` for `PLATFORM=win32` still requires `WITH_TLS=0`;
+    shipping a static OpenSSL needs it in the SBOM (it is not a PE import) and its licence in the zip.
 - Transparent gateway: a device whose tables are served by a real remote Modbus device for every
   function code, without a statement per point (remotes forward single coils and registers from
   actions and machines only). Why: pymodbus has `RemoteDeviceContext` for TCP-to-serial gateways.

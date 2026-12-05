@@ -15,7 +15,7 @@
 #include "net/rtu_tcp_server.h"
 #include "net/tcp_server.h"
 #include "tests/tests_utils/test_support.h"
-#if WITH_TLS
+#if WITH_TLS && !defined(_WIN32)
 #include "tests/tests_utils/tls_client.h"
 #endif
 #include "vlib/arena.h"
@@ -451,7 +451,7 @@ TEST(ServerObjectsRtuTcpAndAsciiTcpStopAndReopen)
 	ASSERT_EQ(ascii_tcp_server_init(&a, &ao), MOGBUS_OK);
 }
 
-#if WITH_TLS
+#if WITH_TLS && !defined(_WIN32)	/* forked TLS clients; the session pools are not platform code */
 #define TLS_CA		"tests/tls/ca.pem"
 #define TLS_CERT	"tests/tls/server.pem"
 #define TLS_KEY		"tests/tls/server.key"

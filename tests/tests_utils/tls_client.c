@@ -29,6 +29,10 @@ save_error(void)
 
 	if (code)
 		ERR_error_string_n(code, g_error, sizeof(g_error));
+#ifdef _WIN32	/* Winsock leaves errno alone */
+	else if (WSAGetLastError())
+		snprintf(g_error, sizeof(g_error), "Winsock error %d", WSAGetLastError());
+#endif
 	else
 		snprintf(g_error, sizeof(g_error), "%s", errno ? strerror(errno) : "TLS error");
 	if (!g_error[0])
@@ -59,8 +63,10 @@ tls_client_open_timeout(u16 port, const char* cert, const char* key, const char*
 			u32 timeout_ms, tls_client_t* out)
 {
 	struct sockaddr_in	addr   = { 0 };
+#ifndef _WIN32
 	struct timeval		tv     = { .tv_sec = timeout_ms / 1000,
 					   .tv_usec = (timeout_ms % 1000) * 1000 };
+#endif
 	SSL_CTX*		ctx    = NULL;
 	X509*		peer   = NULL;
 	u64		deadline = os_now_ms() + timeout_ms;
@@ -110,9 +116,13 @@ tls_client_open_timeout(u16 port, const char* cert, const char* key, const char*
 	}
 
 	out->fd = socket(AF_INET, SOCK_STREAM, 0);
+#ifdef _WIN32
+	if (out->fd < 0)
+#else
 	if (out->fd < 0 ||
 	    setsockopt(out->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0 ||
 	    setsockopt(out->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0)
+#endif
 	{
 		save_error();
 		goto done;
@@ -127,6 +137,19 @@ tls_client_open_timeout(u16 port, const char* cert, const char* key, const char*
 		out->fd = -1;
 		goto done;
 	}
+#ifdef _WIN32
+	/* A Windows socket timeout (WSAETIMEDOUT) is fatal to OpenSSL and leaves the socket unusable, so
+	 * the socket is nonblocking and wait_fd() enforces every timeout. */
+	{
+		u_long nonblocking = 1;
+
+		if (ioctlsocket(out->fd, FIONBIO, &nonblocking) != 0)
+		{
+			set_error_text("cannot make the socket nonblocking");
+			goto done;
+		}
+	}
+#endif
 
 	out->ssl = SSL_new(ctx);
 	if (!out->ssl)
