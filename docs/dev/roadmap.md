@@ -73,11 +73,12 @@ report.
 - Per-protocol mappings that expose the same signals: the Modbus register map and the MQTT topic
   mapping exist (Modbus tables and per-point `(mqtt ...)` below the device's `(id (mqtt "/prefix"))`
   prefix; a broker is a remote, and a device is published when a value changes). Still open: an
-  endpoint that *serves* MQTT (subscriptions, writes from the broker side), serving one device over
-  several protocols at once, and the `error` fault mapping of the MQTT side. A mapping never
-  overrides the signal it exposes: its data type is checked against the point's type, it carries the
-  access (`readable`, `writable`, off by default, stated explicitly) and conflicting options are an
-  error, not a silent overwrite.
+  endpoint that *serves* MQTT (subscriptions, writes from the broker side) and serving one device
+  over several protocols at once. Settled: the `error` fault suppresses an MQTT publish, like `drop`
+  (MQTT 3.1.1 has no per-message error). A mapping never overrides the signal it exposes: its data
+  type is checked against the point's type, it carries the access
+  (`readable`, `writable`, off by default, stated explicitly) and conflicting options are an error,
+  not a silent overwrite.
 - Later, not before the second serving protocol is designed: OPC UA nodes as a mapping (a node id
   and browse name per point). It needs units and ranges first (an OPC UA analog item carries both)
   and a protocol that is not Modbus-shaped, so it comes after them.
