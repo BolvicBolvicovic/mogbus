@@ -109,11 +109,10 @@ report.
   settle a protocol-neutral request/response shape before freezing it.
   Review decisions: a value is one type, an `elk_value_t` (the point's `type` and `value` union,
   `elk_scalar_t`), shared by the device side and the client; a subscription is not a read, so MQTT
-  gets an agnostic `elk_client_subscribe()` (every message of a topic over time) and its one-off
+  gets an agnostic `elk_client_subscribe()` (every message of a topic over time, into a pull
+  mailbox that many topics feed and that drops its oldest message when full) and its one-off
   read and write go through a protocol-specific call, like the per-function-code calls of Modbus.
-  Open: the register codec functions (`elk_registers_to_value()`, `elk_registers_to_u64()`,
-  `elk_registers_to_text()` and their inverses) still split a value three ways and should take an
-  `elk_value_t`; a typed `elk_client_read()`/`elk_client_write()` over Modbus that takes an
+  Open: a typed `elk_client_read()`/`elk_client_write()` over Modbus that takes an
   `elk_point_t` as its target (its `id`, `type`, orders and `length`) instead of a copy of them; the
   remotes on the same target and value; the MQTT subscribe and publish.
 - Later, not designed yet: user-defined protocols (`(define-protocol "my-protocol" ...)` in

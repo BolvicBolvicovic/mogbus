@@ -29,10 +29,14 @@ read_level(elk_client_t* plc, double* level)
 	uint16_t registers[2] = { 0, 0 };
 	elk_result_t result = elk_client_read_input_registers(plc, 1, 0, 2, registers);
 
+	elk_value_t value = { 0 };
+
 	if (result != ELK_OK)
 		return result;
-	return elk_registers_to_value(registers, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST,
-					 ELK_BYTES_BIG, level);
+	result = elk_registers_to_value(registers, 2, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST,
+					   ELK_BYTES_BIG, &value);
+	*level = value.value.as_f32;
+	return result;
 }
 
 int

@@ -3342,97 +3342,45 @@ ELK_API elk_result_t	elk_client_canopen_request(elk_client_t* client, uint8_t un
 							      uint8_t* reply, size_t cap, size_t* reply_len);
 
 /**
- * @brief Decodes one number from registers, the way a point of that type, word order and byte order is read.
+ * @brief Decodes one value from registers, the way a point of that type, word order and byte order is read.
  *
- * It reads 1 register for U16/S16, 2 for U32/S32/F32 and 4 for U64/S64/F64 (the register layouts are
- * in the table at elk_point_t, for example ABCD is ELK_WORDS_HIGH_FIRST with ELK_BYTES_BIG).
+ * A number takes 1 register for U16/S16, 2 for U32/S32/F32 and 4 for U64/S64/F64 (the register layouts
+ * are in the table at elk_point_t, for example ABCD is ELK_WORDS_HIGH_FIRST with ELK_BYTES_BIG). The
+ * result is exact in the type: a 64-bit integer keeps its 64 bits and a float its bit pattern. A text
+ * (ELK_TYPE_STRING) is two ASCII bytes per register, the first byte in the high byte unless the byte
+ * order is little, and ends at the first zero byte or after 2 * @p count bytes.
  * It is the code that serves the points, so what a client reads back with the same type and orders
- * is what elk_value_to_registers() wrote. 64-bit integers go through a double and lose precision
- * above 2^53: use elk_registers_to_u64() for those. It needs no context and no lock, and keeps no
- * error message.
+ * is what elk_value_to_registers() wrote. It needs no context and no lock, and keeps no error message.
  *
- * @param regs The registers, in the order they came off the wire (low address first); at least as many as the type uses.
- * @param type The register encoding; not ELK_TYPE_BOOL or ELK_TYPE_STRING (see elk_registers_to_text()).
- * @param word_order Which register of a 32- or 64-bit value comes first; ignored for 16-bit types.
+ * @param regs The registers, in the order they came off the wire (low address first).
+ * @param count How many registers @p regs holds: at least the width of the type; for a text, how many hold it (at most 123).
+ * @param type The register encoding; not ELK_TYPE_BOOL (a bit, not a register) and without ELK_RANGED.
+ * @param word_order Which register of a 32- or 64-bit value comes first; ignored for the other types.
  * @param byte_order ELK_BYTES_LITTLE swaps the two bytes of every register.
- * @param out Receives the value.
- * @return ELK_OK, or ELK_ERR_INVALID for a NULL argument or a type that is not numeric.
+ * @param out Receives the type and the value. For a text, @c out->text and @c out->text_size are the buffer to fill (2 * @p count + 1 holds any text) and are left in place.
+ * @return ELK_OK, ELK_ERR_INVALID for a NULL argument, a type that has no register encoding, an unknown order or too few registers, or ELK_ERR_NOMEM when a text was cut to fit (what fits is written, terminated).
  */
-ELK_API elk_result_t	elk_registers_to_value(const uint16_t* regs, elk_value_type_t type,
-							  elk_word_order_t word_order,
-							  elk_byte_order_t byte_order, double* out);
+ELK_API elk_result_t	elk_registers_to_value(const uint16_t* regs, size_t count,
+							  elk_value_type_t type, elk_word_order_t word_order,
+							  elk_byte_order_t byte_order, elk_value_t* out);
 
 /**
- * @brief Encodes one number into registers, the inverse of elk_registers_to_value().
+ * @brief Encodes one value into registers, the inverse of elk_registers_to_value().
  *
- * Integer types clamp to their range, round fractions and take NaN as 0; the float types keep NaN
- * and infinity, and a finite value outside the float32 range becomes an infinity.
+ * The type is the one of the value: nothing is converted, clamped or rounded, so a 64-bit integer
+ * and the bit pattern of a float (NaN and infinity included) come out as they are. A text
+ * (ELK_TYPE_STRING) is padded with zero bytes.
  *
- * @param value The number.
- * @param type The register encoding; not ELK_TYPE_BOOL or ELK_TYPE_STRING.
- * @param word_order Which register of a 32- or 64-bit value comes first; ignored for 16-bit types.
+ * @param value The value; its @c type is not ELK_TYPE_BOOL and has no ELK_RANGED flag.
+ * @param word_order Which register of a 32- or 64-bit value comes first; ignored for the other types.
  * @param byte_order ELK_BYTES_LITTLE swaps the two bytes of every register.
- * @param regs Receives the registers: room for 4 (1, 2 or 4 are written).
- * @param count Receives how many registers were written; may be NULL.
- * @return ELK_OK, or ELK_ERR_INVALID for a NULL @p regs or a type that is not numeric.
+ * @param regs Receives the registers.
+ * @param count In: how many registers @p regs has room for (4 hold any number); for a text, how many registers to fill, 1 to 123. Out: how many were written.
+ * @return ELK_OK, or ELK_ERR_INVALID for a NULL argument, a type that has no register encoding, an unknown order, too little room or a text that does not fit.
  */
-ELK_API elk_result_t	elk_value_to_registers(double value, elk_value_type_t type,
-							  elk_word_order_t word_order,
+ELK_API elk_result_t	elk_value_to_registers(const elk_value_t* value, elk_word_order_t word_order,
 							  elk_byte_order_t byte_order, uint16_t* regs,
 							  size_t* count);
-
-/**
- * @brief Decodes a 64-bit integer from 4 registers exactly (elk_registers_to_value() rounds above 2^53).
- *
- * The result is the 64-bit pattern: cast it to int64_t for a ELK_TYPE_S64 value.
- *
- * @param regs 4 registers, low address first.
- * @param word_order Which register comes first.
- * @param byte_order ELK_BYTES_LITTLE swaps the two bytes of every register.
- * @param out Receives the 64 bits.
- * @return ELK_OK, or ELK_ERR_INVALID for a NULL argument.
- */
-ELK_API elk_result_t	elk_registers_to_u64(const uint16_t* regs, elk_word_order_t word_order,
-							elk_byte_order_t byte_order, uint64_t* out);
-
-/**
- * @brief Encodes a 64-bit integer into 4 registers exactly; cast an int64_t to uint64_t for a ELK_TYPE_S64 value.
- *
- * @param value The 64 bits.
- * @param word_order Which register comes first.
- * @param byte_order ELK_BYTES_LITTLE swaps the two bytes of every register.
- * @param regs Receives 4 registers.
- * @return ELK_OK, or ELK_ERR_INVALID for a NULL @p regs.
- */
-ELK_API elk_result_t	elk_u64_to_registers(uint64_t value, elk_word_order_t word_order,
-							elk_byte_order_t byte_order, uint16_t* regs);
-
-/**
- * @brief Decodes text from registers (two ASCII bytes each, the first byte in the high byte unless the byte order is little).
- *
- * The text ends at the first zero byte or after 2 * @p count bytes; @p out is always terminated.
- *
- * @param regs The registers.
- * @param count How many registers hold the text.
- * @param byte_order ELK_BYTES_LITTLE swaps the two bytes of every register.
- * @param out Receives the text.
- * @param cap Size of @p out; 2 * @p count + 1 holds any text.
- * @return ELK_OK, ELK_ERR_INVALID for a NULL argument or a zero @p cap, or ELK_ERR_NOMEM when the text was cut to fit (what fits is written).
- */
-ELK_API elk_result_t	elk_registers_to_text(const uint16_t* regs, size_t count,
-							 elk_byte_order_t byte_order, char* out, size_t cap);
-
-/**
- * @brief Encodes text into registers, padding with zero bytes (the inverse of elk_registers_to_text()).
- *
- * @param text The text, at most 2 * @p count bytes.
- * @param count How many registers to fill, 1 to 123.
- * @param byte_order ELK_BYTES_LITTLE swaps the two bytes of every register.
- * @param regs Receives @p count registers.
- * @return ELK_OK, or ELK_ERR_INVALID for a NULL argument, a bad @p count or text that does not fit.
- */
-ELK_API elk_result_t	elk_text_to_registers(const char* text, size_t count,
-							 elk_byte_order_t byte_order, uint16_t* regs);
 
 #ifdef __cplusplus
 }

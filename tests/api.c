@@ -2755,7 +2755,9 @@ TEST(ApiRangedPointsKeepTheirLimitsAndStart)
 	ASSERT_EQ(out, 37.0);
 
 	/* A plain type is not a flagged one: the register codecs refuse the flag. */
-	ASSERT_EQ(elk_registers_to_value(regs, ELK_TYPE_U16 | ELK_RANGED, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &out),
+	elk_value_t	decoded = { 0 };
+
+	ASSERT_EQ(elk_registers_to_value(regs, 1, ELK_TYPE_U16 | ELK_RANGED, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &decoded),
 		  ELK_ERR_INVALID);
 
 	/* What the build refuses. */

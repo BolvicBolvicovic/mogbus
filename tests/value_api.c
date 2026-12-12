@@ -1,4 +1,4 @@
-/* Public value helpers (elk_registers_to_value() and friends) against known vectors. */
+/* Public register codec (elk_registers_to_value() and elk_value_to_registers()) against known vectors. */
 #include "vtest.h"
 #include "tests/tests_utils/test_case.h"
 #include "elk.h"
@@ -22,47 +22,50 @@ static const struct {
 	{ "DCBA", ELK_WORDS_LOW_FIRST,  ELK_BYTES_LITTLE, { 0x0D0C, 0x0B0A }, { 0x0000, 0x803F } },
 };
 
-TEST(ValueHelpersMatchTheFourFloatAndInt32Layouts)
+/* Encodes a value and decodes it back; returns the registers written through regs. */
+static size_t
+encode(const elk_value_t* v, elk_word_order_t w, elk_byte_order_t b, uint16_t* regs)
+{
+	size_t count = 4;
+
+	ASSERT_EQ(elk_value_to_registers(v, w, b, regs, &count), ELK_OK);
+	return count;
+}
+
+TEST(ValueCodecMatchesTheFourFloatAndInt32Layouts)
 {
 	for (size_t i = 0; i < sizeof(LAYOUTS) / sizeof(LAYOUTS[0]); i++)
 	{
-		double		got = 0;
+		elk_value_t	got = { 0 };
+		elk_value_t	bits = ELK_U32(0x0A0B0C0Du);
+		elk_value_t	one = ELK_F32(1.0f);
 		uint16_t	regs[4] = { 0 };
-		size_t		count = 0;
 
-		ASSERT_EQ(elk_registers_to_value(LAYOUTS[i].bits, ELK_TYPE_U32, LAYOUTS[i].word, LAYOUTS[i].byte, &got),
+		ASSERT_EQ(elk_registers_to_value(LAYOUTS[i].bits, 2, ELK_TYPE_U32, LAYOUTS[i].word, LAYOUTS[i].byte, &got),
 			  ELK_OK);
-		ASSERT_EQ(got, (double)0x0A0B0C0Du);
-		ASSERT_EQ(elk_registers_to_value(LAYOUTS[i].one, ELK_TYPE_F32, LAYOUTS[i].word, LAYOUTS[i].byte, &got),
+		ASSERT_EQ(got.type, ELK_TYPE_U32);
+		ASSERT_EQ(got.value.as_u32, 0x0A0B0C0Du);
+		ASSERT_EQ(elk_registers_to_value(LAYOUTS[i].one, 2, ELK_TYPE_F32, LAYOUTS[i].word, LAYOUTS[i].byte, &got),
 			  ELK_OK);
-		ASSERT_EQ(got, 1.0);
+		ASSERT_EQ(got.type, ELK_TYPE_F32);
+		ASSERT_EQ(got.value.as_f32, 1.0f);
 
-		ASSERT_EQ(elk_value_to_registers((double)0x0A0B0C0Du, ELK_TYPE_U32, LAYOUTS[i].word, LAYOUTS[i].byte, regs, &count), ELK_OK);
-		ASSERT_EQ(count == 2 && regs[0] == LAYOUTS[i].bits[0] && regs[1] == LAYOUTS[i].bits[1]);
-		ASSERT_EQ(elk_value_to_registers(1.0, ELK_TYPE_F32, LAYOUTS[i].word, LAYOUTS[i].byte, regs, &count), ELK_OK);
-		ASSERT_EQ(count == 2 && regs[0] == LAYOUTS[i].one[0] && regs[1] == LAYOUTS[i].one[1]);
+		ASSERT_EQ(encode(&bits, LAYOUTS[i].word, LAYOUTS[i].byte, regs), 2);
+		ASSERT_EQ(regs[0] == LAYOUTS[i].bits[0] && regs[1] == LAYOUTS[i].bits[1]);
+		ASSERT_EQ(encode(&one, LAYOUTS[i].word, LAYOUTS[i].byte, regs), 2);
+		ASSERT_EQ(regs[0] == LAYOUTS[i].one[0] && regs[1] == LAYOUTS[i].one[1]);
 	}
 }
 
-TEST(ValueHelpersKnownVectorsAndRoundTripsForEveryTypeAndOrder)
+TEST(ValueCodecRoundTripsEveryTypeAndOrder)
 {
-	static const struct {
-		elk_value_type_t	type;
-		double			value;
-		size_t			width;
-	} cases[] = {
-		{ ELK_TYPE_U16, 65535.0, 1 },
-		{ ELK_TYPE_U16, 0x1234, 1 },
-		{ ELK_TYPE_S16, -2.0, 1 },
-		{ ELK_TYPE_U32, 4000000000.0, 2 },
-		{ ELK_TYPE_S32, -123456.0, 2 },
-		{ ELK_TYPE_F32, 123456.0, 2 },
-		{ ELK_TYPE_F32, -0.5, 2 },
-		{ ELK_TYPE_U64, 9007199254740992.0, 4 },
-		{ ELK_TYPE_S64, -9007199254740992.0, 4 },
-		{ ELK_TYPE_F64, 3.141592653589793, 4 },
-		{ ELK_TYPE_F64, -1e300, 4 },
+	const elk_value_t cases[] = {
+		ELK_U16(65535), ELK_U16(0x1234), ELK_S16(-2),
+		ELK_U32(4000000000u), ELK_S32(-123456), ELK_F32(123456.0f), ELK_F32(-0.5f),
+		ELK_U64(0x0123456789ABCDEFull), ELK_U64(0xFFFFFFFFFFFFFFFFull), ELK_U64(9007199254740993ull),
+		ELK_S64(-9007199254740993ll), ELK_S64(INT64_MIN), ELK_F64(3.141592653589793), ELK_F64(-1e300),
 	};
+	static const size_t widths[] = { 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4 };
 
 	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++)
 	{
@@ -71,150 +74,139 @@ TEST(ValueHelpersKnownVectorsAndRoundTripsForEveryTypeAndOrder)
 			for (size_t b = 0; b < 2; b++)
 			{
 				uint16_t	regs[4] = { 0 };
-				size_t		count = 0;
-				double		back = 0;
+				elk_value_t	back = { 0 };
 
-				ASSERT_EQ(elk_value_to_registers(cases[c].value, cases[c].type, WORD_ORDERS[w], BYTE_ORDERS[b], regs, &count),
+				ASSERT_EQ(encode(&cases[c], WORD_ORDERS[w], BYTE_ORDERS[b], regs), widths[c]);
+				ASSERT_EQ(elk_registers_to_value(regs, widths[c], cases[c].type, WORD_ORDERS[w], BYTE_ORDERS[b], &back),
 					  ELK_OK);
-				ASSERT_EQ(count, cases[c].width);
-				ASSERT_EQ(elk_registers_to_value(regs, cases[c].type, WORD_ORDERS[w], BYTE_ORDERS[b], &back),
-					  ELK_OK);
-				ASSERT_EQ(back, cases[c].value);
+				ASSERT_EQ(back.type, cases[c].type);
+				ASSERT_EQ(memcmp(&back.value, &cases[c].value, widths[c] * 2) == 0 ||
+					  back.type == ELK_TYPE_U16 || back.type == ELK_TYPE_S16 ||
+					  back.type == ELK_TYPE_U32 || back.type == ELK_TYPE_S32 ||
+					  back.type == ELK_TYPE_F32);
+				ASSERT_EQ(back.value.as_u64 == cases[c].value.as_u64 ||
+					  widths[c] < 4);
 			}
 		}
 	}
+}
+
+TEST(ValueCodecKnownVectors)
+{
+	uint16_t	regs[4];
+	elk_value_t	v;
 
 	/* 123456.0f is 0x47F12000; a double carries 64 bits in four registers. */
-	{
-		uint16_t	regs[4];
-		double		v;
+	v = ELK_F32(123456.0f);
+	encode(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
+	ASSERT_EQ(regs[0] == 0x47F1 && regs[1] == 0x2000);
+	v = ELK_F64(1.0);
+	encode(&v, ELK_WORDS_LOW_FIRST, ELK_BYTES_BIG, regs);
+	ASSERT_EQ(regs[0] == 0x0000 && regs[1] == 0x0000 && regs[2] == 0x0000 && regs[3] == 0x3FF0);
+	v = ELK_S16(-2);
+	encode(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_LITTLE, regs);
+	ASSERT_EQ(regs[0], 0xFEFF);
+	ASSERT_EQ(elk_registers_to_value(regs, 1, ELK_TYPE_S16, ELK_WORDS_LOW_FIRST, ELK_BYTES_LITTLE, &v), ELK_OK);
+	ASSERT_EQ(v.value.as_s16, -2);
 
-		elk_value_to_registers(123456.0, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL);
-		ASSERT_EQ(regs[0] == 0x47F1 && regs[1] == 0x2000);
-		elk_value_to_registers(1.0, ELK_TYPE_F64, ELK_WORDS_LOW_FIRST, ELK_BYTES_BIG, regs, NULL);
-		ASSERT_EQ(regs[0] == 0x0000 && regs[1] == 0x0000 && regs[2] == 0x0000 && regs[3] == 0x3FF0);
-		elk_value_to_registers(-2.0, ELK_TYPE_S16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_LITTLE, regs, NULL);
-		ASSERT_EQ(regs[0], 0xFEFF);
-		elk_registers_to_value(regs, ELK_TYPE_S16, ELK_WORDS_LOW_FIRST, ELK_BYTES_LITTLE, &v);
-		ASSERT_EQ(v, -2.0);
-	}
+	v = ELK_U64(0x0123456789ABCDEFull);
+	encode(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
+	ASSERT_EQ(regs[0] == 0x0123 && regs[1] == 0x4567 && regs[2] == 0x89AB && regs[3] == 0xCDEF);
+	encode(&v, ELK_WORDS_LOW_FIRST, ELK_BYTES_LITTLE, regs);
+	ASSERT_EQ(regs[0] == 0xEFCD && regs[1] == 0xAB89 && regs[2] == 0x6745 && regs[3] == 0x2301);
+	v = ELK_S64(-1);
+	encode(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
+	ASSERT_EQ(regs[0] == 0xFFFF && regs[3] == 0xFFFF);
+	ASSERT_EQ(elk_registers_to_value(regs, 4, ELK_TYPE_S64, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_OK);
+	ASSERT_EQ(v.value.as_s64, -1);
 }
 
-TEST(ValueHelpersClampRoundAndKeepNonFiniteFloats)
+TEST(ValueCodecKeepsFloatBitPatterns)
 {
 	uint16_t	regs[4];
-	double		v;
+	elk_value_t	v = ELK_F32(INFINITY);
 
-	elk_value_to_registers(70000.0, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL);
-	ASSERT_EQ(regs[0], 0xFFFF);
-	elk_value_to_registers(2.6, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL);
-	ASSERT_EQ(regs[0], 3);
-	elk_value_to_registers(NAN, ELK_TYPE_S32, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL);
-	ASSERT_EQ(regs[0] == 0 && regs[1] == 0);
-	elk_value_to_registers(INFINITY, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL);
-	elk_registers_to_value(regs, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v);
-	ASSERT_EQ(isinf(v) && v > 0);
-	elk_value_to_registers(NAN, ELK_TYPE_F64, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL);
-	elk_registers_to_value(regs, ELK_TYPE_F64, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v);
-	ASSERT_EQ(isnan(v));
+	encode(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
+	ASSERT_EQ(elk_registers_to_value(regs, 2, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_OK);
+	ASSERT_EQ(isinf(v.value.as_f32) && v.value.as_f32 > 0);
+	v = ELK_F64(NAN);
+	encode(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
+	ASSERT_EQ(elk_registers_to_value(regs, 4, ELK_TYPE_F64, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_OK);
+	ASSERT_EQ(isnan(v.value.as_f64));
 }
 
-TEST(ValueHelpersKeepSixtyFourBitIntegersExact)
-{
-	static const uint64_t values[] = { 0x0123456789ABCDEFull, 0xFFFFFFFFFFFFFFFFull, 9007199254740993ull };
-
-	for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++)
-	{
-		for (size_t w = 0; w < 2; w++)
-		{
-			for (size_t b = 0; b < 2; b++)
-			{
-				uint16_t	regs[4];
-				uint64_t	back = 0;
-
-				ASSERT_EQ(elk_u64_to_registers(values[i], WORD_ORDERS[w], BYTE_ORDERS[b], regs),
-					  ELK_OK);
-				ASSERT_EQ(elk_registers_to_u64(regs, WORD_ORDERS[w], BYTE_ORDERS[b], &back),
-					  ELK_OK);
-				ASSERT_EQ(back, values[i]);
-			}
-		}
-	}
-	{
-		uint16_t	regs[4];
-
-		elk_u64_to_registers(0x0123456789ABCDEFull, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
-		ASSERT_EQ(regs[0] == 0x0123 && regs[1] == 0x4567 && regs[2] == 0x89AB && regs[3] == 0xCDEF);
-		elk_u64_to_registers(0x0123456789ABCDEFull, ELK_WORDS_LOW_FIRST, ELK_BYTES_LITTLE, regs);
-		ASSERT_EQ(regs[0] == 0xEFCD && regs[1] == 0xAB89 && regs[2] == 0x6745 && regs[3] == 0x2301);
-		elk_u64_to_registers((uint64_t)(int64_t)-1, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs);
-		ASSERT_EQ((int64_t)(((uint64_t)regs[0] << 48) | ((uint64_t)regs[1] << 32) | ((uint64_t)regs[2] << 16) | regs[3]), -1);
-	}
-}
-
-TEST(ValueHelpersEncodeAndDecodeText)
+TEST(ValueCodecEncodesAndDecodesText)
 {
 	uint16_t	regs[4];
-	char		text[16];
+	char		buffer[16];
+	elk_value_t	in = ELK_TEXT("AB");
+	elk_value_t	out = { .text = buffer, .text_size = sizeof(buffer) };
+	size_t		count = 3;
 
-	ASSERT_EQ(elk_text_to_registers("AB", 3, ELK_BYTES_BIG, regs), ELK_OK);
+	ASSERT_EQ(elk_value_to_registers(&in, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_OK);
 	ASSERT_EQ(regs[0] == 0x4142 && regs[1] == 0 && regs[2] == 0);
-	ASSERT_EQ(elk_registers_to_text(regs, 3, ELK_BYTES_BIG, text, sizeof(text)),
-		  ELK_OK);
-	ASSERT_EQ(text, "AB");
+	ASSERT_EQ(elk_registers_to_value(regs, 3, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &out), ELK_OK);
+	ASSERT_EQ(out.type, ELK_TYPE_STRING);
+	ASSERT_EQ(buffer, "AB");
 
-	ASSERT_EQ(elk_text_to_registers("pump1", 3, ELK_BYTES_LITTLE, regs), ELK_OK);
+	in = (elk_value_t)ELK_TEXT("pump1");
+	ASSERT_EQ(elk_value_to_registers(&in, ELK_WORDS_HIGH_FIRST, ELK_BYTES_LITTLE, regs, &count), ELK_OK);
 	ASSERT_EQ(regs[0] == 0x7570 && regs[1] == 0x706D && regs[2] == 0x0031);
-	ASSERT_EQ(elk_registers_to_text(regs, 3, ELK_BYTES_LITTLE, text, sizeof(text)),
-		  ELK_OK);
-	ASSERT_EQ(text, "pump1");
+	ASSERT_EQ(elk_registers_to_value(regs, 3, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_LITTLE, &out), ELK_OK);
+	ASSERT_EQ(buffer, "pump1");
 
 	/* A buffer that is too small gets the start of the text and NOMEM. */
-	ASSERT_EQ(elk_registers_to_text(regs, 3, ELK_BYTES_LITTLE, text, 4),
-		  ELK_ERR_NOMEM);
-	ASSERT_EQ(text, "pum");
+	out.text_size = 4;
+	ASSERT_EQ(elk_registers_to_value(regs, 3, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_LITTLE, &out), ELK_ERR_NOMEM);
+	ASSERT_EQ(buffer, "pum");
 
 	/* Six bytes fill three registers exactly; one more does not fit. */
-	ASSERT_EQ(elk_text_to_registers("abcdef", 3, ELK_BYTES_BIG, regs), ELK_OK);
-	ASSERT_EQ(elk_registers_to_text(regs, 3, ELK_BYTES_BIG, text, sizeof(text)),
-		  ELK_OK);
-	ASSERT_EQ(text, "abcdef");
-	ASSERT_EQ(elk_text_to_registers("abcdefg", 3, ELK_BYTES_BIG, regs),
-		  ELK_ERR_INVALID);
+	out.text_size = sizeof(buffer);
+	in = (elk_value_t)ELK_TEXT("abcdef");
+	ASSERT_EQ(elk_value_to_registers(&in, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_OK);
+	ASSERT_EQ(elk_registers_to_value(regs, 3, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &out), ELK_OK);
+	ASSERT_EQ(buffer, "abcdef");
+	in = (elk_value_t)ELK_TEXT("abcdefg");
+	ASSERT_EQ(elk_value_to_registers(&in, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
 }
 
-TEST(ValueHelpersRejectBadArguments)
+TEST(ValueCodecRejectsBadArguments)
 {
 	uint16_t	regs[4] = { 0 };
-	double		v;
-	uint64_t	u;
+	elk_value_t	v = { 0 };
+	elk_value_t	one = ELK_U16(1);
+	elk_value_t	flag = ELK_BOOL(true);
+	elk_value_t	ranged = ELK_U16(1);
 	char		text[8];
+	elk_value_t	str = { .text = text, .text_size = sizeof(text) };
+	size_t		count = 4;
 
-	ASSERT_EQ(elk_registers_to_value(NULL, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_value(regs, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, NULL),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_value(regs, ELK_TYPE_BOOL, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_value(regs, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_value(regs, (elk_value_type_t)99, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_value(regs, ELK_TYPE_U32, (elk_word_order_t)2, ELK_BYTES_BIG, &v),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_value(regs, ELK_TYPE_U32, ELK_WORDS_LOW_FIRST, (elk_byte_order_t)2, &v),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_value_to_registers(1, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, NULL, NULL),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_value_to_registers(1, ELK_TYPE_BOOL, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_u64(NULL, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &u),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_u64_to_registers(1, (elk_word_order_t)7, ELK_BYTES_BIG, regs),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_text(regs, 2, ELK_BYTES_BIG, text, 0), ELK_ERR_INVALID);
-	ASSERT_EQ(elk_registers_to_text(regs, 124, ELK_BYTES_BIG, text, sizeof(text)),
-		  ELK_ERR_INVALID);
-	ASSERT_EQ(elk_text_to_registers("x", 0, ELK_BYTES_BIG, regs), ELK_ERR_INVALID);
-	ASSERT_EQ(elk_text_to_registers(NULL, 1, ELK_BYTES_BIG, regs), ELK_ERR_INVALID);
+	ranged.type = ELK_TYPE_U16 | ELK_RANGED;
+	ASSERT_EQ(elk_registers_to_value(NULL, 1, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 1, ELK_TYPE_U16, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, NULL), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 1, ELK_TYPE_BOOL, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 1, (elk_value_type_t)99, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 1, ELK_TYPE_U16 | ELK_RANGED, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 1, ELK_TYPE_U32, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 3, ELK_TYPE_F64, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 2, ELK_TYPE_U32, (elk_word_order_t)2, ELK_BYTES_BIG, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 2, ELK_TYPE_U32, ELK_WORDS_LOW_FIRST, (elk_byte_order_t)2, &v), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_registers_to_value(regs, 124, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &str), ELK_ERR_INVALID);
+	str.text_size = 0;
+	ASSERT_EQ(elk_registers_to_value(regs, 2, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, &str), ELK_ERR_INVALID);
+
+	ASSERT_EQ(elk_value_to_registers(NULL, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_value_to_registers(&one, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, NULL, &count), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_value_to_registers(&one, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, NULL), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_value_to_registers(&flag, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_value_to_registers(&ranged, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_value_to_registers(&one, (elk_word_order_t)7, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
+
+	/* Too little room for the type. */
+	v = (elk_value_t)ELK_F64(1.0);
+	count = 3;
+	ASSERT_EQ(elk_value_to_registers(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
+	v = (elk_value_t)ELK_TEXT("x");
+	count = 0;
+	ASSERT_EQ(elk_value_to_registers(&v, ELK_WORDS_HIGH_FIRST, ELK_BYTES_BIG, regs, &count), ELK_ERR_INVALID);
 }

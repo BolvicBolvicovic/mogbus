@@ -3673,17 +3673,46 @@ def registers_to_value(registers, type=ValueType.U16, word_order=WordOrder.HIGH_
     if any(not 0 <= r <= 0xFFFF for r in regs[:width]):
         raise ElkError("registers are 16-bit unsigned values", Status.INVALID)
     array = (ctypes.c_uint16 * width)(*regs[:width])
-    if kind in (ValueType.U64, ValueType.S64):
-        raw = ctypes.c_uint64()
-        code = lib.elk_registers_to_u64(array, word, byte, ctypes.byref(raw))
-        if code != Status.OK:
-            raise ElkError("cannot decode the registers", Status(code))
-        return raw.value - (1 << 64) if kind == ValueType.S64 and raw.value >= 1 << 63 else raw.value
-    out = ctypes.c_double()
-    status = lib.elk_registers_to_value(array, code, word, byte, ctypes.byref(out))
+    out = _lib.ValueC()
+    status = lib.elk_registers_to_value(array, width, code, word, byte, ctypes.byref(out))
     if status != Status.OK:
         raise ElkError("cannot decode the registers", Status(status))
-    return out.value if kind in (ValueType.F32, ValueType.F64) else int(out.value)
+    return _value_py(out, None)
+
+
+_INT_RANGE = {ValueType.U16: (0, 0xFFFF), ValueType.S16: (-0x8000, 0x7FFF),
+              ValueType.U32: (0, 0xFFFFFFFF), ValueType.S32: (-(1 << 31), (1 << 31) - 1),
+              ValueType.U64: (0, (1 << 64) - 1), ValueType.S64: (-(1 << 63), (1 << 63) - 1)}
+_F32_MAX = 3.4028234663852886e38
+
+
+def _number_c(kind, value):
+    """@brief The elk_value_t of a number as the register encoding of `kind` takes it.
+
+    Integer types clamp to their range, round fractions (half away from zero) and take NaN as 0;
+    `F32` turns a finite value outside its range into an infinity.
+    """
+    out = _lib.ValueC()
+    out.type = kind
+    name = "as_" + kind.name.lower()
+    if kind in _INT_RANGE:
+        low, high = _INT_RANGE[kind]
+        if isinstance(value, float):
+            if math.isnan(value):
+                number = 0
+            elif math.isinf(value):
+                number = high if value > 0 else low
+            else:
+                number = int(math.floor(abs(value) + 0.5)) * (1 if value >= 0 else -1)
+        else:
+            number = int(value)
+        setattr(out.value, name, min(max(number, low), high))
+    else:
+        number = float(value)
+        if kind == ValueType.F32 and math.isfinite(number) and abs(number) > _F32_MAX:
+            number = math.copysign(math.inf, number)
+        setattr(out.value, name, number)
+    return out
 
 
 def value_to_registers(value, type=ValueType.U16, word_order=WordOrder.HIGH_FIRST,
@@ -3691,7 +3720,7 @@ def value_to_registers(value, type=ValueType.U16, word_order=WordOrder.HIGH_FIRS
     """@brief Encodes one number into raw registers, the inverse of registers_to_value().
 
     Integer types clamp to their range, round fractions and take NaN as 0; `F32` and `F64` keep NaN
-    and infinity (`elk_value_to_registers()`). An int given for `U64` or `S64` is encoded exactly.
+    and infinity. An int given for `U64` or `S64` is encoded exactly (`elk_value_to_registers()`).
     @param value The number.
     @param type A ValueType or its name; `U16` by default. Not `BOOL` or `STRING`.
     @param word_order A WordOrder or its name: which register of a 32 or 64-bit value comes first.
@@ -3699,17 +3728,14 @@ def value_to_registers(value, type=ValueType.U16, word_order=WordOrder.HIGH_FIRS
     @return The registers (1, 2 or 4 ints), low address first, ready for `Client.write_registers()`.
     @throws ElkError For a type that is not numeric or an unknown order.
     """
-    kind, code, word, byte = _value_args(type, word_order, byte_order)
+    kind, _, word, byte = _value_args(type, word_order, byte_order)
     regs = (ctypes.c_uint16 * 4)()
-    if kind in (ValueType.U64, ValueType.S64) and isinstance(value, int) and not isinstance(value, bool):
-        low, high = (-(1 << 63), (1 << 63) - 1) if kind == ValueType.S64 else (0, (1 << 64) - 1)
-        status = lib.elk_u64_to_registers(min(max(value, low), high) & ((1 << 64) - 1), word, byte, regs)
-    else:
-        count = ctypes.c_size_t()
-        status = lib.elk_value_to_registers(float(value), code, word, byte, regs, ctypes.byref(count))
+    count = ctypes.c_size_t(4)
+    status = lib.elk_value_to_registers(ctypes.byref(_number_c(kind, value)), word, byte, regs,
+                                           ctypes.byref(count))
     if status != Status.OK:
         raise ElkError("cannot encode the value", Status(status))
-    return list(regs)[:_VALUE_WIDTH[kind]]
+    return list(regs)[:count.value]
 
 
 def registers_to_text(registers, byte_order=ByteOrder.BIG) -> str:
@@ -3720,12 +3746,13 @@ def registers_to_text(registers, byte_order=ByteOrder.BIG) -> str:
     @throws ElkError For more than 123 registers or an unknown byte order.
     """
     regs = [int(r) & 0xFFFF for r in registers]
-    out = ctypes.create_string_buffer(2 * len(regs) + 1)
-    status = lib.elk_registers_to_text((ctypes.c_uint16 * max(len(regs), 1))(*regs), len(regs),
-                                          int(_coerce(ByteOrder, byte_order, "byte_order")), out, len(out))
+    out, buf = _value_out()
+    status = lib.elk_registers_to_value((ctypes.c_uint16 * max(len(regs), 1))(*regs), len(regs),
+                                           int(ValueType.STRING), int(WordOrder.HIGH_FIRST),
+                                           int(_coerce(ByteOrder, byte_order, "byte_order")), ctypes.byref(out))
     if status != Status.OK:
         raise ElkError("cannot decode the text (at most 123 registers)", Status(status))
-    return out.value.decode("ascii", errors="replace")
+    return buf.value.decode("ascii", errors="replace")
 
 
 def text_to_registers(text: str, count: int, byte_order=ByteOrder.BIG) -> List[int]:
@@ -3740,8 +3767,13 @@ def text_to_registers(text: str, count: int, byte_order=ByteOrder.BIG) -> List[i
         data = text.encode("ascii")
     except UnicodeEncodeError:
         raise ElkError("text must be ASCII", Status.INVALID) from None
+    value = _lib.ValueC()
+    value.type, value.text = ValueType.STRING, data
     regs = (ctypes.c_uint16 * max(count, 1))()
-    status = lib.elk_text_to_registers(data, count, int(_coerce(ByteOrder, byte_order, "byte_order")), regs)
+    room = ctypes.c_size_t(count)
+    status = lib.elk_value_to_registers(ctypes.byref(value), int(WordOrder.HIGH_FIRST),
+                                           int(_coerce(ByteOrder, byte_order, "byte_order")), regs,
+                                           ctypes.byref(room))
     if status != Status.OK:
         raise ElkError(f"cannot encode the text into {count} registers", Status(status))
     return list(regs)[:count]

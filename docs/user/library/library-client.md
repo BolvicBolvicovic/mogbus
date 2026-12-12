@@ -83,21 +83,23 @@ elk_client_mask_write_register(c, 1, 30, 0x00FF, 0x0F00);
 
 ### Floats, 32-bit and 64-bit integers and text
 
-Registers are raw 16-bit values. @ref elk_registers_to_value "elk_registers_to_value()" and @ref elk_value_to_registers "elk_value_to_registers()" turn them into numbers and back with the same encoding the simulator uses for its points, in any of the four layouts of a 32-bit value (`ABCD` is `ELK_WORDS_HIGH_FIRST` with `ELK_BYTES_BIG`, `CDAB` is `ELK_WORDS_LOW_FIRST` with `ELK_BYTES_BIG`, `BADC` and `DCBA` use `ELK_BYTES_LITTLE`; the table is at @ref elk_point_t). They are what libmodbus calls `modbus_get_float_abcd()` and friends, for every type and order. They need no client and no context.
+Registers are raw 16-bit values. @ref elk_registers_to_value "elk_registers_to_value()" and @ref elk_value_to_registers "elk_value_to_registers()" turn them into an @ref elk_value_t and back with the same encoding the simulator uses for its points, in any of the four layouts of a 32-bit value (`ABCD` is `ELK_WORDS_HIGH_FIRST` with `ELK_BYTES_BIG`, `CDAB` is `ELK_WORDS_LOW_FIRST` with `ELK_BYTES_BIG`, `BADC` and `DCBA` use `ELK_BYTES_LITTLE`; the table is at @ref elk_point_t). They are what libmodbus calls `modbus_get_float_abcd()` and friends, for every type and order. They need no client and no context.
 
 ```c
-uint16_t regs[2];
-double   temperature;
-size_t   count;
+uint16_t    regs[2];
+elk_value_t temperature = { 0 };
+elk_value_t setpoint = ELK_F32(25.0f);
+size_t      count = 2;
 
 elk_client_read_holding_registers(c, 1, 0, 2, regs);
-elk_registers_to_value(regs, ELK_TYPE_F32, ELK_WORDS_LOW_FIRST, ELK_BYTES_BIG, &temperature);
+elk_registers_to_value(regs, 2, ELK_TYPE_F32, ELK_WORDS_LOW_FIRST, ELK_BYTES_BIG, &temperature);
+/* temperature.value.as_f32 */
 
-elk_value_to_registers(25.0, ELK_TYPE_F32, ELK_WORDS_LOW_FIRST, ELK_BYTES_BIG, regs, &count);
+elk_value_to_registers(&setpoint, ELK_WORDS_LOW_FIRST, ELK_BYTES_BIG, regs, &count);
 elk_client_write_registers(c, 1, 20, (uint16_t)count, regs);
 ```
 
-A double holds integers exactly up to 2^53; for a 64-bit integer above that use @ref elk_registers_to_u64 "elk_registers_to_u64()" and @ref elk_u64_to_registers "elk_u64_to_registers()" (cast to `int64_t` for a signed value). Text is two ASCII characters per register: @ref elk_registers_to_text "elk_registers_to_text()" and @ref elk_text_to_registers "elk_text_to_registers()". Failures are only `ELK_ERR_INVALID` (a NULL argument, a type that is not numeric, an unknown order, text that does not fit) and, for the text read, `ELK_ERR_NOMEM` when the buffer was too small; there is no error message to read.
+The value keeps its own type, so a 64-bit integer is exact (`value.as_u64`, `value.as_s64`) and a float keeps its bit pattern; nothing is converted, clamped or rounded on the way (the Python helpers do clamp and round). Text is the same two calls with `ELK_TYPE_STRING`: two ASCII characters per register, read into the buffer of `text` and `text_size`, and written from `text` into as many registers as `count` says. Failures are only `ELK_ERR_INVALID` (a NULL argument, a type with no register encoding, an unknown order, too few registers, text that does not fit) and, for a text read, `ELK_ERR_NOMEM` when the buffer was too small; there is no error message to read.
 
 | Call | Function code |
 |---|---|

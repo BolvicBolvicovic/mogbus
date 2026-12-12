@@ -168,28 +168,30 @@ main(void)
 
 	/* Holding registers 0 and 1 of unit 1: the setpoint, a float32 in two registers. */
 	uint16_t registers[2] = { 0, 0 };
-	double setpoint = 0;
+	elk_value_t setpoint = { 0 };
 
 	if (elk_client_read_holding_registers(plc, 1, 0, 2, registers) != ELK_OK)
 	{
 		fprintf(stderr, "error: %s\n", elk_client_last_error(plc));
 		return 1;
 	}
-	elk_registers_to_value(registers, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST,
+	elk_registers_to_value(registers, 2, ELK_TYPE_F32, ELK_WORDS_HIGH_FIRST,
 				  ELK_BYTES_BIG, &setpoint);
 	printf("setpoint: registers %u %u = %.1f m\n", (unsigned)registers[0], (unsigned)registers[1],
-	       setpoint);
+	       setpoint.value.as_f32);
 
 	/* Holding registers 10 to 17 of unit 1: the site name, 8 registers of two characters. */
 	uint16_t name_registers[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	char site[17] = "";
+	elk_value_t name = { .text = site, .text_size = sizeof site };
 
 	if (elk_client_read_holding_registers(plc, 1, 10, 8, name_registers) != ELK_OK)
 	{
 		fprintf(stderr, "error: %s\n", elk_client_last_error(plc));
 		return 1;
 	}
-	elk_registers_to_text(name_registers, 8, ELK_BYTES_BIG, site, sizeof site);
+	elk_registers_to_value(name_registers, 8, ELK_TYPE_STRING, ELK_WORDS_HIGH_FIRST,
+				  ELK_BYTES_BIG, &name);
 	printf("site name: %s\n", site);
 
 	/* Writing the read-only site name is refused with Modbus exception 02. */
