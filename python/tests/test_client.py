@@ -298,5 +298,71 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(c.read_holding_registers(0, 1, unit=1), [100])
 
 
+    def serve_typed(self):
+        ctx = elk.Context()
+        self.addCleanup(ctx.close)
+        dev = ctx.add_device(1, "typed")
+        dev.add_point("holding", 0, "s16", -5)
+        dev.add_point("holding", 1, "u32", 70000)
+        dev.add_point("holding", 3, "f32", 1.5)
+        dev.add_point("holding", 5, "u64", 9007199254740993)
+        dev.add_point("holding", 9, "s64", -9007199254740993)
+        dev.add_point("holding", 13, "string", length=4, text="hello")
+        dev.add_point("holding", 20, "u32", 123456, word_order="low-first")
+        dev.add_point("coil", 0, "bool", 1)
+        dev.add_point("input", 0, "u16", 77)
+        dev.add_endpoint("ep")
+        endpoint = ctx.serve(port=0, id="ep").start()
+        self.addCleanup(endpoint.close)
+        return endpoint.port
+
+    def test_read_and_write_values(self):
+        with Client(port=self.serve_typed(), timeout_ms=500) as c:
+            self.assertEqual(c.read("holding", 0, "s16"), -5)
+            self.assertEqual(c.read("holding", 1, "u32"), 70000)
+            self.assertEqual(c.read("holding", 3, "f32"), 1.5)
+            self.assertEqual(c.read("holding", 5, "u64"), 9007199254740993)  # exact above 2**53
+            self.assertEqual(c.read("holding", 9, "s64"), -9007199254740993)
+            self.assertEqual(c.read("holding", 13, "string", length=4), "hello")
+            self.assertEqual(c.read("holding", 20, "u32", word_order="low-first"), 123456)
+            self.assertIs(c.read("coil", 0, "bool"), True)
+            self.assertEqual(c.read("input", 0, "u16"), 77)
+            c.write("holding", 0, "s16", -1234)
+            self.assertEqual(c.read("holding", 0, "s16"), -1234)
+            c.write("holding", 5, "u64", 2 ** 64 - 1)
+            self.assertEqual(c.read("holding", 5, "u64"), 2 ** 64 - 1)
+            c.write("holding", 9, "s64", -2 ** 63)
+            self.assertEqual(c.read("holding", 9, "s64"), -2 ** 63)
+            c.write("holding", 3, "f32", -0.5)
+            self.assertEqual(c.read("holding", 3, "f32"), -0.5)
+            c.write("holding", 3, "f32", 7)  # an int into a float type
+            self.assertEqual(c.read("holding", 3, "f32"), 7.0)
+            c.write("holding", 0, "s16", 42.0)  # a whole float into an integer type
+            self.assertEqual(c.read("holding", 0, "s16"), 42)
+            c.write("holding", 13, "string", "ab", length=4)
+            self.assertEqual(c.read("holding", 13, "string", length=4), "ab")
+            c.write("coil", 0, "bool", False)
+            self.assertIs(c.read("coil", 0, "bool"), False)
+
+    def test_read_and_write_refuse_what_does_not_fit(self):
+        with Client(port=self.serve_typed(), timeout_ms=500) as c:
+            for args in (("holding", 0, "s16", 32768), ("holding", 0, "s16", 1.5),
+                         ("holding", 1, "u32", -1), ("holding", 0, "s16", True),
+                         ("holding", 0, "s16", "1"), ("input", 0, "u16", 1),
+                         ("coil", 0, "bool", 1), ("holding", 0, "s16", None),
+                         ("holding", 0, "s16", float("nan"))):
+                with self.subTest(args=args):
+                    with self.assertRaises(ElkError):
+                        c.write(*args)
+            self.assertEqual(c.read("holding", 0, "s16"), -5)  # nothing was sent
+            with self.assertRaises(ElkError):
+                c.read("holding", 0, "bool")
+            with self.assertRaises(ElkError):
+                c.read("holding", 13, "string", length=0)
+            with self.assertRaises(ModbusException) as raised:
+                c.read("holding", 5000, "u16")
+            self.assertEqual(raised.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

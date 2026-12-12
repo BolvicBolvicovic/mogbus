@@ -53,6 +53,8 @@ class ServeTest(AsyncTestCase):
                 self.assertEqual(await c.read_holding_registers(0, 2), [1234, 77])
                 await c.write_coil(0, False)
                 self.assertEqual(await c.read_coils(0, 1), [False])
+                await c.write("holding", 0, "u16", 4321, unit=1)
+                self.assertEqual(await c.read("holding", 0, "u16", unit=1), 4321)
                 with self.assertRaises(ModbusException) as raised:
                     await c.read_holding_registers(500, 1)
                 self.assertEqual(raised.exception.code, 2)

@@ -3715,6 +3715,39 @@ def _number_c(kind, value):
     return out
 
 
+def _exact_value_c(kind, value) -> "_lib.ValueC":
+    """@brief The elk_value_t a write of `value` to a point of type `kind` takes, refusing what does not fit.
+
+    The C call takes the point's own type and converts nothing, so the checks are here: a bool for a
+    bit, an int (or an integral float) inside the range for an integer type, any number for a float
+    type, a str for text.
+    """
+    out = _lib.ValueC()
+    out.type = kind
+    if kind == ValueType.BOOL:
+        if not isinstance(value, bool):
+            raise ElkError("a coil takes a bool", Status.INVALID)
+        out.value.as_bool = value
+    elif kind == ValueType.STRING:
+        if not isinstance(value, str):
+            raise ElkError("a string point takes a str", Status.INVALID)
+        out.text = value.encode("latin-1", errors="replace")
+    elif isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ElkError(f"cannot write a {type(value).__name__}: use a number", Status.INVALID)
+    elif kind in (ValueType.F32, ValueType.F64):
+        setattr(out.value, "as_" + kind.name.lower(), float(value))
+    elif kind in _INT_RANGE:
+        if isinstance(value, float) and (not math.isfinite(value) or value != int(value)):
+            raise ElkError(f"{value} is not a whole number, which {kind.name} needs", Status.INVALID)
+        low, high = _INT_RANGE[kind]
+        if not low <= int(value) <= high:
+            raise ElkError(f"{value} is outside the range of {kind.name}", Status.INVALID)
+        setattr(out.value, "as_" + kind.name.lower(), int(value))
+    else:
+        raise ElkError("the type has no register encoding", Status.INVALID)
+    return out
+
+
 def value_to_registers(value, type=ValueType.U16, word_order=WordOrder.HIGH_FIRST,
                        byte_order=ByteOrder.BIG) -> List[int]:
     """@brief Encodes one number into raw registers, the inverse of registers_to_value().
@@ -4179,6 +4212,65 @@ class Client:
                                                           _u(address, "address", 1 << 16),
                                                           _u(len(values), "count", 1 << 16), buf))
 
+    def _point(self, space, address, type, length, word_order, byte_order):
+        kind = _coerce(ValueType, type, "type")
+        p = _lib.PointC()
+        p.id.modbus.space = int(_coerce(Space, space, "space"))
+        p.id.modbus.address = _u(address, "address", 1 << 32)
+        p.type = int(kind)
+        p.word_order = int(_coerce(WordOrder, word_order, "word_order"))
+        p.byte_order = int(_coerce(ByteOrder, byte_order, "byte_order"))
+        p.length = _u(length, "length", 124)
+        return p, kind
+
+    def read(self, space, address: int, type="u16", length: int = 0, word_order="high-first",
+             byte_order="big", unit: Optional[int] = None) -> Union[bool, int, float, str]:
+        """@brief Reads the value of a point as a Python value (`elk_client_read()`), in one exchange.
+
+        It returns what the server holds now and never waits for a change. The registers are decoded
+        with `type` and the orders, the way a point of that type is read; the per-function-code calls
+        (read_holding_registers() and the others) stay for raw registers.
+        @param space The table: a Space or its name (`"coil"`, `"discrete"`, `"input"`, `"holding"`).
+        @param address First address of the point.
+        @param type A ValueType or its name; `"bool"` for coils and discrete inputs, a register type otherwise.
+        @param length Strings only: the registers of the text, 1-123.
+        @param word_order A WordOrder or its name; 32- and 64-bit types.
+        @param byte_order A ByteOrder or its name.
+        @param unit Unit id; the client's default when None.
+        @return A bool, an int (exact for 64-bit types), a float or a str, by the type.
+        @throws ElkError With Status.INVALID for a point the transport cannot reach.
+        @throws ModbusException If the server answered with an exception.
+        """
+        p, _ = self._point(space, address, type, length, word_order, byte_order)
+        v, buf = _value_out()
+        with self._lock:
+            self._check(lib.elk_client_read(self._live(), self._unit(unit), ctypes.byref(p), ctypes.byref(v)))
+        return _value_py(v, buf)
+
+    def write(self, space, address: int, type, value, length: int = 0, word_order="high-first",
+              byte_order="big", unit: Optional[int] = None) -> None:
+        """@brief Writes a Python value to a point (`elk_client_write()`), in one exchange.
+
+        A bool is written to a coil, an int or float to a numeric register type, a str to a string.
+        The value must fit the type exactly: an integer type refuses a fraction or a number outside
+        its range (nothing is sent), a float type rounds to its precision. Only coils and holding
+        registers can be written.
+        @param space The table: a Space or its name; `"coil"` or `"holding"`.
+        @param address First address of the point.
+        @param type A ValueType or its name.
+        @param value The bool, number or text.
+        @param length Strings only: the registers of the text, 1-123.
+        @param word_order A WordOrder or its name; 32- and 64-bit types.
+        @param byte_order A ByteOrder or its name.
+        @param unit Unit id; the client's default when None.
+        @throws ElkError With Status.INVALID for a value that does not fit the point.
+        @throws ModbusException If the server answered with an exception.
+        """
+        p, kind = self._point(space, address, type, length, word_order, byte_order)
+        v = _exact_value_c(kind, value)
+        with self._lock:
+            self._check(lib.elk_client_write(self._live(), self._unit(unit), ctypes.byref(p), ctypes.byref(v)))
+
     def mask_write_register(self, address: int, and_mask: int, or_mask: int,
                             unit: Optional[int] = None) -> None:
         """@brief Changes bits of a holding register (function code 22): new = (old AND and_mask) OR (or_mask AND NOT and_mask).
@@ -4535,6 +4627,34 @@ class AsyncClient:
         @param unit Unit id; the client's default when None.
         """
         await self._call(self._client.write_registers, address, values, unit)
+
+    async def read(self, space, address: int, type="u16", length: int = 0, word_order="high-first",
+                   byte_order="big", unit: Optional[int] = None) -> Union[bool, int, float, str]:
+        """@brief Reads the value of a point as a Python value, see Client.read().
+        @param space The table: a Space or its name.
+        @param address First address of the point.
+        @param type A ValueType or its name.
+        @param length Strings only: the registers of the text, 1-123.
+        @param word_order A WordOrder or its name.
+        @param byte_order A ByteOrder or its name.
+        @param unit Unit id; the client's default when None.
+        @return A bool, an int, a float or a str, by the type.
+        """
+        return await self._call(self._client.read, space, address, type, length, word_order, byte_order, unit)
+
+    async def write(self, space, address: int, type, value, length: int = 0, word_order="high-first",
+                    byte_order="big", unit: Optional[int] = None) -> None:
+        """@brief Writes a Python value to a point, see Client.write().
+        @param space The table: a Space or its name; `"coil"` or `"holding"`.
+        @param address First address of the point.
+        @param type A ValueType or its name.
+        @param value The bool, number or text.
+        @param length Strings only: the registers of the text, 1-123.
+        @param word_order A WordOrder or its name.
+        @param byte_order A ByteOrder or its name.
+        @param unit Unit id; the client's default when None.
+        """
+        return await self._call(self._client.write, space, address, type, value, length, word_order, byte_order, unit)
 
     async def mask_write_register(self, address: int, and_mask: int, or_mask: int,
                                   unit: Optional[int] = None) -> None:

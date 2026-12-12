@@ -3342,6 +3342,49 @@ ELK_API elk_result_t	elk_client_canopen_request(elk_client_t* client, uint8_t un
 							      uint8_t* reply, size_t cap, size_t* reply_len);
 
 /**
+ * @brief Reads the value a server currently holds for a point: one exchange.
+ *
+ * The point says where the value lives and how it is encoded, the same struct that defines a
+ * point on a device: over the Modbus transports `id.modbus` is the table and the first address,
+ * and `type`, `word_order`, `byte_order` and `length` give the register layout (see elk_point_t).
+ * Nothing else of the point is used, so one `elk_point_t` can describe a device and read it back
+ * from a server. It never waits for the value to change and never polls: it returns what the
+ * server holds now. A coil or discrete input is read with function code 01 or 02 and is an
+ * ELK_TYPE_BOOL, whatever `type` says; holding and input registers with 03 or 04, decoded the way
+ * elk_registers_to_value() does. The per-function-code calls (elk_client_read_holding_registers()
+ * and the others) stay for raw registers and for the function codes beyond reading and writing a point.
+ *
+ * @param client Client.
+ * @param unit Unit id of the server.
+ * @param point What to read.
+ * @param out Receives the type and the value; for a string set @c out->text and @c out->text_size first (2 * length + 1 bytes hold any text).
+ * @return ELK_OK; ELK_ERR_INVALID for a NULL argument, a point with no Modbus table, a type that
+ *         has no register encoding, a bad string length, an address that runs past 65535 or a text
+ *         buffer that is too small; otherwise an error as for elk_client_request().
+ */
+ELK_API elk_result_t	elk_client_read(elk_client_t* client, uint8_t unit, const elk_point_t* point,
+					   elk_value_t* out);
+
+/**
+ * @brief Writes a value to a point on a server: one exchange.
+ *
+ * The point addresses the value as for elk_client_read(). A coil is written with function code 05
+ * and takes an ELK_TYPE_BOOL value; a holding register or register group with 06 (one register) or
+ * 16 (32- and 64-bit numbers, strings), after encoding the value as elk_value_to_registers() does.
+ * The value must be of the type of the point: nothing is converted, so there is no silent loss. The
+ * discrete and input tables are read-only.
+ *
+ * @param client Client.
+ * @param unit Unit id of the server.
+ * @param point Where to write.
+ * @param value What to write; its type is the type of @p point (a bool for a coil).
+ * @return ELK_OK; ELK_ERR_INVALID for a NULL argument, a point that cannot be written, a value of
+ *         another type or text that does not fit; otherwise an error as for elk_client_request().
+ */
+ELK_API elk_result_t	elk_client_write(elk_client_t* client, uint8_t unit, const elk_point_t* point,
+					    const elk_value_t* value);
+
+/**
  * @brief Decodes one value from registers, the way a point of that type, word order and byte order is read.
  *
  * A number takes 1 register for U16/S16, 2 for U32/S32/F32 and 4 for U64/S64/F64 (the register layouts

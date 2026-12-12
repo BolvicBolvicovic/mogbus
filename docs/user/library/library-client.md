@@ -81,6 +81,23 @@ elk_client_write_registers(c, 1, 20, 2, (uint16_t[]){ 0x41C8, 0x0000 });	/* the 
 elk_client_mask_write_register(c, 1, 30, 0x00FF, 0x0F00);
 ```
 
+### Reading and writing one point
+
+@ref elk_client_read "elk_client_read()" and @ref elk_client_write "elk_client_write()" move the *value* of a point, one exchange each, instead of raw registers. The target is an @ref elk_point_t, the same struct that defines a point on a device: `id.modbus` is the table and the first address, and `type`, `word_order`, `byte_order` and `length` are the register layout. The call picks the function code (01, 02, 03 or 04 to read; 05, 06 or 16 to write) and decodes or encodes the registers with @ref elk_registers_to_value "elk_registers_to_value()" and @ref elk_value_to_registers "elk_value_to_registers()". The value is an @ref elk_value_t, the type the device calls use, so a 64-bit integer is exact.
+
+```c
+elk_point_t level = { .id.modbus = { ELK_HOLDING, 10 }, .type = ELK_TYPE_U64 };
+elk_point_t name  = { .id.modbus = { ELK_HOLDING, 40 }, .type = ELK_TYPE_STRING, .length = 8 };
+elk_value_t big = ELK_U64(UINT64_MAX);
+char        text[17];
+elk_value_t site = { .text = text, .text_size = sizeof text };
+
+elk_client_write(c, 1, &level, &big);		/* one write, four registers */
+elk_client_read(c, 1, &name, &site);		/* site.text is "ELK-1" */
+```
+
+A write takes a value of the point's own type and converts nothing: a `ELK_S32` value for a U16 point, text longer than `2 * length` bytes or a non-bool for a coil is refused with `ELK_ERR_INVALID` before anything is sent. Only coils and holding registers can be written. A coil or discrete input reads as `ELK_TYPE_BOOL` whatever `type` says. A read never waits for a change; it returns what the server holds now. The per-function-code calls below stay for raw registers and for the function codes beyond reading and writing a point.
+
 ### Floats, 32-bit and 64-bit integers and text
 
 Registers are raw 16-bit values. @ref elk_registers_to_value "elk_registers_to_value()" and @ref elk_value_to_registers "elk_value_to_registers()" turn them into an @ref elk_value_t and back with the same encoding the simulator uses for its points, in any of the four layouts of a 32-bit value (`ABCD` is `ELK_WORDS_HIGH_FIRST` with `ELK_BYTES_BIG`, `CDAB` is `ELK_WORDS_LOW_FIRST` with `ELK_BYTES_BIG`, `BADC` and `DCBA` use `ELK_BYTES_LITTLE`; the table is at @ref elk_point_t). They are what libmodbus calls `modbus_get_float_abcd()` and friends, for every type and order. They need no client and no context.

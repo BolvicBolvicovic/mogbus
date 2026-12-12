@@ -84,6 +84,19 @@ except elk.ElkError as e:
     print(e.status, e)                           # Status.TIMEOUT, ...
 ```
 
+## Reading and writing one point
+
+`read()` and `write()` move a *value* of a point instead of raw registers: they take the table, the address and the type (and `length`, `word_order`, `byte_order` where the type needs them), pick the function code and decode or encode for you (`elk_client_read()` and `elk_client_write()`). A read returns a `bool`, an `int` (exact for the 64-bit types), a `float` or a `str` by the type; a write takes the same. A write must fit the type exactly: an integer type refuses a fraction or a number outside its range (`ElkError` with `Status.INVALID`, nothing is sent), a float type rounds, and only coils and holding registers can be written. A read never waits for a change; it returns what the server holds now.
+
+```python
+c.write("holding", 10, "u64", 2**64 - 1)               # one write, four registers
+print(c.read("holding", 10, "u64"))                      # 18446744073709551615, exact
+print(c.read("holding", 40, "string", length=8))         # "ELK-1"
+c.write("coil", 0, "bool", True)
+```
+
+The methods above stay for raw registers and for the function codes that are not a read or a write of one point.
+
 ## Against a server of the same process
 
 ```python
