@@ -107,6 +107,15 @@ report.
   (`elk_client_read_holding_registers()`, `elk_client_write_coils()`, ...) with
   `elk_client_request()` as the generic escape hatch, so check whether it really is agnostic and
   settle a protocol-neutral request/response shape before freezing it.
+  Review decisions: a value is one type, an `elk_value_t` (the point's `type` and `value` union,
+  `elk_scalar_t`), shared by the device side and the client; a subscription is not a read, so MQTT
+  gets an agnostic `elk_client_subscribe()` (every message of a topic over time) and its one-off
+  read and write go through a protocol-specific call, like the per-function-code calls of Modbus.
+  Open: the register codec functions (`elk_registers_to_value()`, `elk_registers_to_u64()`,
+  `elk_registers_to_text()` and their inverses) still split a value three ways and should take an
+  `elk_value_t`; a typed `elk_client_read()`/`elk_client_write()` over Modbus that takes an
+  `elk_point_t` as its target (its `id`, `type`, orders and `length`) instead of a copy of them; the
+  remotes on the same target and value; the MQTT subscribe and publish.
 - Later, not designed yet: user-defined protocols (`(define-protocol "my-protocol" ...)` in
   [profiles/test.scm](https://github.com/BolvicBolvicovic/elk/blob/main/profiles/test.scm)) so a
   private protocol can be described in config; protocols land as internal adapters first, and this

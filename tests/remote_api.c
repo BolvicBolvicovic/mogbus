@@ -169,7 +169,7 @@ TEST(RemoteApiStepServesRemotesWithoutEndpointsOrDevices)
 		ASSERT_EQ(elk_remote_info(ts_ctx, "plc", &info), ELK_OK);
 	}
 	ASSERT(info.ok && info.sent == 1);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 3, &value), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 3, &value), ELK_OK);
 	ASSERT_EQ(value, 42.0);
 
 	/* A stop makes the host step at once and ends that run; a later step serves the remotes again. */

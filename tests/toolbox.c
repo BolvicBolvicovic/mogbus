@@ -253,7 +253,7 @@ TEST(ToolboxSineAndLagPoints)
 			      .kind = ELK_POINT_SINE,
 			      .sine = { .offset = 200, .amplitude = 30, .period_ms = 86400000, .phase_deg = 90 }, .readable = true };
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_INPUT, 0, &v) == ELK_OK && v == 230);
+	ASSERT_EQ(ts_get_number(dev, ELK_INPUT, 0, &v) == ELK_OK && v == 230);
 
 	/* A lag that follows a setpoint holding register, starting far from it. */
 	p = (elk_point_t){ .id.modbus.space = ELK_HOLDING, .id.modbus.address = 1, .type = ELK_TYPE_U16, .value.as_u16 = 400, .readable = true };
@@ -263,14 +263,14 @@ TEST(ToolboxSineAndLagPoints)
 			      .lag = { .target_is_point = true, .target_space = ELK_HOLDING, .target_address = 1,
 				       .tau_ms = 86400000, .has_initial = true, .initial = 100 }, .readable = true };
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_INPUT, 1, &v) == ELK_OK && v >= 100 && v <= 101);
+	ASSERT_EQ(ts_get_number(dev, ELK_INPUT, 1, &v) == ELK_OK && v >= 100 && v <= 101);
 
 	/* A constant target with gain and offset: no initial means the lag starts at its goal 2*5+1. */
 	p = (elk_point_t){ .id.modbus.space = ELK_INPUT, .id.modbus.address = 2, .type = ELK_TYPE_U16,
 			      .kind = ELK_POINT_LAG,
 			      .lag = { .target = 5, .tau_ms = 1000, .gain = 2, .offset = 1 }, .readable = true };
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_INPUT, 2, &v) == ELK_OK && v == 11);
+	ASSERT_EQ(ts_get_number(dev, ELK_INPUT, 2, &v) == ELK_OK && v == 11);
 
 	/* Reported back by point_at with its parameters. */
 	ASSERT_EQ(elk_device_point_at(dev, 0, &p) && p.kind == ELK_POINT_SINE);
@@ -344,7 +344,7 @@ TEST(ToolboxNoiseStaysInsideItsAmplitudeAndDegradationFailsReads)
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
 	for (int i = 0; i < 20; i++)
 	{
-		ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &v), ELK_OK);
+		ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &v), ELK_OK);
 		ASSERT_EQ(v >= 995 && v <= 1005);
 		usleep(2000);
 	}

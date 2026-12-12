@@ -112,7 +112,7 @@ A complete program, [examples/client_function_code.c](https://github.com/BolvicB
 /* Request 41 01 answers with the live value of holding register 0; anything else is exception 03. */
 static void status(void* user, elk_device_t* dev, const elk_call_t* call, elk_reply_t* reply)
 {
-	double value = 0;
+	elk_value_t value = { 0 };
 
 	if (call->payload.modbus.len != 1 || call->payload.modbus.data[0] != 0x01)
 	{
@@ -121,8 +121,8 @@ static void status(void* user, elk_device_t* dev, const elk_call_t* call, elk_re
 		return;
 	}
 	elk_device_get_value(dev, ELK_HOLDING, 0, &value);
-	reply->data[0] = (uint8_t)((unsigned)value >> 8);
-	reply->data[1] = (uint8_t)value;
+	reply->data[0] = (uint8_t)((unsigned)value.value.as_u16 >> 8);
+	reply->data[1] = (uint8_t)value.value.as_u16;
 	reply->len = 2;
 }
 

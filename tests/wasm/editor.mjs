@@ -69,7 +69,7 @@ check(!r.labels.includes('speed') && r.result.from === `${M} (state s2 (on-tick 
 r = complete('c', 'elk_device_set_v|');
 check(r.labels.includes('elk_device_set_value') && r.labels.includes('ELK_HOLDING'), 'C: functions and constants');
 const set = r.result.options.find((o) => o.label === 'elk_device_set_value');
-check(typeof set.apply === 'function' && /double value/.test(set.detail), 'C: a function inserts its parameters and shows its prototype');
+check(typeof set.apply === 'function' && /elk_value_t ?\* ?value/.test(set.detail), 'C: a function inserts its parameters and shows its prototype');
 r = complete('c', 'options.po|');
 check(r.labels.includes('port') && !r.labels.includes('elk_create'), 'C: struct fields after a dot');
 r = complete('c', 'elk_endpoint_options_t opts[2];\nopts[0].po|');

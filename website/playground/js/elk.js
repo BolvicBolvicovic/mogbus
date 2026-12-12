@@ -15,6 +15,7 @@ export class Elk {
 		this.m = mod;
 		this.L = JSON.parse(mod.UTF8ToString(mod._wasm_layout()));
 		this.ctx = 0;
+		this.valueType = { u16: 0, s16: 1, u32: 2, s32: 3, f32: 4, bool: 5, u64: 6, s64: 7, f64: 8, string: 9 };	// elk_value_type_t
 	}
 
 	// Runs fn(ptr) with `size` zeroed bytes of wasm memory, freed afterwards.
@@ -76,8 +77,32 @@ export class Elk {
 	}
 
 	setValue(unit, space, address, value) {
-		if (this.m._elk_device_set_value(this.device(unit), space, address, value) !== 0)
-			throw new Error(this.error());
+		const { m, L } = this;
+		const dev = this.device(unit);
+		this.scratch(L.value.size, (v) => {
+			m.HEAP32[(v + L.value.type) >> 2] = this.valueType.f64;
+			m.HEAPF64[(v + L.value.value) >> 3] = value;
+			if (m._elk_device_set_value(dev, space, address, v) !== 0)
+				throw new Error(this.error());
+		});
+	}
+
+	// The number an elk_value_t at v holds, by its type (elk_value_type_t).
+	valueNumber(v) {
+		const { m, L } = this;
+		const at = v + L.value.value;
+		const view = new DataView(m.HEAPU8.buffer);
+		switch (this.u32(v + L.value.type)) {
+		case this.valueType.bool: return m.HEAPU8[at];
+		case this.valueType.u16: return view.getUint16(at, true);
+		case this.valueType.s16: return view.getInt16(at, true);
+		case this.valueType.u32: return view.getUint32(at, true);
+		case this.valueType.s32: return view.getInt32(at, true);
+		case this.valueType.f32: return view.getFloat32(at, true);
+		case this.valueType.u64: return Number(view.getBigUint64(at, true));
+		case this.valueType.s64: return Number(view.getBigInt64(at, true));
+		default: return view.getFloat64(at, true);
+		}
 	}
 
 	// Only the fields given are written: elk_device_set_fault rejects fields the kind does not use.
@@ -190,15 +215,16 @@ export class Elk {
 		info.servers = [];
 		for (let i = 0, id; (id = m._elk_device_endpoint_at(d, i)); i++) info.servers.push(this.str(id));
 		info.points = [];
-		this.scratch(L.point.size, (p) => this.scratch(8, (v) => {
+		this.scratch(L.point.size, (p) => this.scratch(L.value.size, (v) => {
 			for (let i = 0; m._elk_device_point_at(d, i, p); i++) {
 				const space = this.u32(p + L.point.space);
 				const address = this.u32(p + L.point.address);
-				m._elk_device_get_value(d, space, address, v);
+				m.HEAPU8.fill(0, v, v + L.value.size);
+				const got = m._elk_device_get_value(d, space, address, v) === 0;
 				info.points.push({ space, spaceName: L.spaces[space], address,
 						   note: this.str(this.ptr(p + L.point.note)),
 						   readOnly: this.u8(p + L.point.read_only) !== 0,
-						   value: m.HEAPF64[v >> 3] });
+						   value: got ? this.valueNumber(v) : 0 });
 			}
 		}));
 		return info;

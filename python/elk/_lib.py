@@ -167,7 +167,7 @@ def _limits(ctype):
 
 
 class _PointRange(ctypes.Union):
-    """@brief The `value.range` union of elk_point_t: the limits and start value, by type."""
+    """@brief elk_range_t, the `range` of elk_point_t: the limits and start value, by type."""
 
     _fields_ = [("as_u64", _limits(ctypes.c_uint64)), ("as_s64", _limits(ctypes.c_int64)),
                 ("as_f64", _limits(ctypes.c_double)), ("as_u32", _limits(ctypes.c_uint32)),
@@ -176,9 +176,9 @@ class _PointRange(ctypes.Union):
 
 
 class _PointValue(ctypes.Union):
-    """@brief The `value` union of elk_point_t."""
+    """@brief elk_scalar_t, the `value` of elk_point_t and of elk_value_t: the member that matches the type."""
 
-    _fields_ = [("range", _PointRange), ("as_u64", ctypes.c_uint64), ("as_s64", ctypes.c_int64), ("as_f64", ctypes.c_double),
+    _fields_ = [("as_u64", ctypes.c_uint64), ("as_s64", ctypes.c_int64), ("as_f64", ctypes.c_double),
                 ("as_u32", ctypes.c_uint32), ("as_s32", ctypes.c_int32), ("as_f32", ctypes.c_float),
                 ("as_u16", ctypes.c_uint16), ("as_s16", ctypes.c_int16), ("as_bool", ctypes.c_bool)]
 
@@ -190,6 +190,7 @@ class PointC(ctypes.Structure):
         ("word_order", ctypes.c_int),
         ("kind", ctypes.c_int),
         ("value", _PointValue),
+        ("range", _PointRange),
         ("ramp", _Ramp),
         ("byte_order", ctypes.c_int),
         ("length", ctypes.c_uint32),
@@ -288,6 +289,13 @@ class ClientOptionsC(ctypes.Structure):
         ("tls_verify", ctypes.c_bool),
         ("rs485", Rs485OptionsC),
     ]
+
+
+class ValueC(ctypes.Structure):
+    """@brief elk_value_t: one value of a point, tagged by `type` (an elk_value_type_t)."""
+
+    _fields_ = [("type", ctypes.c_int), ("value", _PointValue), ("text", ctypes.c_char_p),
+                ("text_size", ctypes.c_size_t)]
 
 
 class RemoteInfoC(ctypes.Structure):
@@ -563,12 +571,10 @@ _sig("elk_device_custom_fault_count", _c.c_uint32, _ptr)
 _sig("elk_device_custom_fault_at", _c.c_bool, _ptr, _c.c_uint32, _p(CustomFaultC))
 _sig("elk_device_read", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _c.c_uint32, _p(_c.c_uint16))
 _sig("elk_device_write", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _c.c_uint32, _p(_c.c_uint16))
-_sig("elk_device_get_value", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _p(_c.c_double))
-_sig("elk_device_set_value", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _c.c_double)
-_sig("elk_device_get_point_value", _c.c_int, _ptr, _c.c_char_p, _p(_c.c_double))
-_sig("elk_device_set_point_value", _c.c_int, _ptr, _c.c_char_p, _c.c_double)
-_sig("elk_device_get_string", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _c.c_char_p, _c.c_size_t)
-_sig("elk_device_set_string", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _c.c_char_p)
+_sig("elk_device_get_value", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _p(ValueC))
+_sig("elk_device_set_value", _c.c_int, _ptr, _c.c_int, _c.c_uint32, _p(ValueC))
+_sig("elk_device_get_point_value", _c.c_int, _ptr, _c.c_char_p, _p(ValueC))
+_sig("elk_device_set_point_value", _c.c_int, _ptr, _c.c_char_p, _p(ValueC))
 _sig("elk_device_add_endpoint", _c.c_int, _ptr, _c.c_char_p)
 _sig("elk_device_remove_endpoint", _c.c_int, _ptr, _c.c_char_p)
 _sig("elk_device_endpoint_at", _c.c_char_p, _ptr, _c.c_size_t)

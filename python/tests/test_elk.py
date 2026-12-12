@@ -87,7 +87,7 @@ class VersionTest(unittest.TestCase):
 def header_fields(text, tag):
     """Field names of `struct TAG { ... };` in elk.h; nested anonymous structs and unions
     give "outer.inner" names next to "outer"."""
-    body = re.search(r"\nstruct %s\s*\{(.*?)\n\};" % tag, text, re.S).group(1)
+    body = re.search(r"\n(?:struct|union) %s\s*\{(.*?)\n\};" % tag, text, re.S).group(1)
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
     stack = [[]]
     for line in body.split("\n"):
@@ -141,11 +141,7 @@ class LayoutTest(unittest.TestCase):
         expected.update(mine("P", _lib.PointC, [("ramp", _lib._Ramp), ("sine", _lib._Sine),
                                                 ("lag", _lib._Lag), ("noise", _lib._Noise),
                                                 ("degradation", _lib._Degradation),
-                                                ("value", _lib._PointValue)]))
-        base = _lib.PointC.value.offset + _lib._PointValue.range.offset
-        for name, _ in _lib._PointRange._fields_:
-            d = getattr(_lib._PointRange, name)
-            expected[f"P.value.range.{name}"] = (base + d.offset, d.size)
+                                                ("value", _lib._PointValue), ("range", _lib._PointRange)]))
         expected.update(mine("PID", _lib.ProtocolIdsC, []))
         expected.update(mine("MID", _lib.ModbusIdC, []))
         expected.update(mine("I", _lib.DeviceInfoC, [("faults[0]", _lib._FaultInfo),
@@ -160,6 +156,7 @@ class LayoutTest(unittest.TestCase):
         expected.update(mine("CF", _lib.ClientFileRecordC, []))
         expected.update(mine("RQ", _lib.RequestC, []))
         expected.update(mine("FL", _lib.FaultC, [("schedule[0]", _lib._FaultStep)]))
+        expected.update(mine("VL", _lib.ValueC, [("value", _lib._PointValue)]))
         expected.update(mine("RI", _lib.RemoteInfoC, []))
         expected.update(mine("CU", _lib.CustomFaultC, [("schedule[0]", _lib._FaultStep)]))
         expected.update(mine("DO", _lib.DeviceOptionsC, []))
@@ -198,11 +195,13 @@ class LayoutTest(unittest.TestCase):
             self.skipTest("include/elk.h not found")
         text = header.read_text()
         nested = {"P": {"ramp": _lib._Ramp, "sine": _lib._Sine, "lag": _lib._Lag, "noise": _lib._Noise,
-                        "degradation": _lib._Degradation, "value": _lib._PointValue},
+                        "degradation": _lib._Degradation, "value": _lib._PointValue,
+                        "range": _lib._PointRange},
                   "FL": {"schedule": _lib._FaultStep},
                   "CU": {"schedule": _lib._FaultStep},
                   "I": {"faults": _lib._FaultInfo, "functions": _lib._InfoFunction},
-                  "AC": {"params": _lib._ActionParam}}
+                  "AC": {"params": _lib._ActionParam},
+                  "VL": {"value": _lib._PointValue}}
         for key, tag, cls in (("O", "elk_endpoint_options_t", _lib.EndpointOptionsC),
                               ("P", "elk_point_t", _lib.PointC),
                               ("PID", "elk_protocol_ids_t", _lib.ProtocolIdsC),
@@ -218,6 +217,7 @@ class LayoutTest(unittest.TestCase):
                               ("CF", "elk_client_file_record_t", _lib.ClientFileRecordC),
                               ("RQ", "elk_request_t", _lib.RequestC),
                               ("FL", "elk_fault_t", _lib.FaultC),
+                              ("VL", "elk_value_t", _lib.ValueC),
                               ("RI", "elk_remote_info_t", _lib.RemoteInfoC),
                               ("CU", "elk_custom_fault_t", _lib.CustomFaultC),
                               ("DO", "elk_device_options_t", _lib.DeviceOptionsC),
@@ -240,11 +240,21 @@ class LayoutTest(unittest.TestCase):
                         have.update(f"{inner}.{n.rstrip('_')}" for n, _ in icls._fields_)
                 if key == "CL" and name == "payload":
                     have.update(["payload.modbus"] + [f"payload.modbus.{n}" for n, _ in _lib._ModbusCallC._fields_])
-                if key == "P" and name == "value":
-                    have.update(f"value.range.{n}" for n, _ in _lib._PointRange._fields_)
             laid_out = {re.sub(r"\[\d+\]", "", k[len(key) + 1:]) for k in c if k.startswith(key + ".")}
+            # `value` and `range` are named unions (elk_scalar_t, elk_range_t): checked on their own below.
+            for union in ("value", "range"):
+                if key in ("P", "VL"):
+                    have = {n for n in have if not n.startswith(union + ".")}
+                    laid_out = {n for n in laid_out if not n.startswith(union + ".")}
             self.assertEqual(want, have, f"{tag}: header and ctypes fields differ")
             self.assertEqual(want, laid_out, f"{tag}: header and layout.c fields differ")
+        for tag, cls, prefixes in (("elk_scalar_t", _lib._PointValue, ("P.value.", "VL.value.")),
+                                   ("elk_range_t", _lib._PointRange, ("P.range.",))):
+            want = header_fields(text, tag)
+            self.assertEqual(want, {n for n, _ in cls._fields_}, f"{tag}: header and ctypes fields differ")
+            for prefix in prefixes:
+                laid_out = {k[len(prefix):] for k in c if k.startswith(prefix) and k.count(".") == prefix.count(".")}
+                self.assertEqual(want, laid_out, f"{tag}: header and layout.c fields differ ({prefix})")
 
 
 class DeviceTest(unittest.TestCase):
@@ -570,21 +580,19 @@ class DataTypeTest(unittest.TestCase):
         d.add_point("holding", 10, "string", length=2)
         self.assertEqual(d.read("holding", 0, 3), [0x4142, 0x4344, 0x4500])
         self.assertEqual(d.read("input", 0, 2), [0x4241, 0x0000])
-        self.assertEqual(d.get_string("holding", 0), "ABCDE")
-        self.assertEqual(d.get_string("input", 0), "AB")
-        self.assertEqual(d.get_string("holding", 10), "")
+        self.assertEqual(d.get_value("holding", 0), "ABCDE")
+        self.assertEqual(d.get_value("input", 0), "AB")
+        self.assertEqual(d.get_value("holding", 10), "")
         # A client write of raw registers updates the text.
         d.write("holding", 0, list(struct.unpack(">3H", b"Hi\0\0\0\0")))
-        self.assertEqual(d.get_string("holding", 0), "Hi")
-        d.set_string("holding", 0, "XYZ")
+        self.assertEqual(d.get_value("holding", 0), "Hi")
+        d.set_value("holding", 0, "XYZ")
         self.assertEqual(d.read("holding", 0, 3), [0x5859, 0x5A00, 0])
         d.write("holding", 0, [0x5859, 0x5A00, 0x1234])  # clients may write anything
         with self.assertRaisesRegex(ElkError, "longer than its registers"):
-            d.set_string("holding", 0, "1234567")
+            d.set_value("holding", 0, "1234567")
         with self.assertRaises(ElkError):
-            d.get_string("holding", 5)
-        with self.assertRaises(ElkError):
-            d.get_value("holding", 0)  # a string has no number
+            d.get_value("holding", 5)
         with self.assertRaises(ElkError):
             d.set_value("holding", 0, 1)
 
@@ -601,7 +609,7 @@ class DataTypeTest(unittest.TestCase):
         with self.assertRaisesRegex(ElkError, "invalid byte_order"):
             d.add_point("holding", 0, "u16", byte_order="middle")
         d.add_point("holding", 0, "string", length=123, text="x" * 246)
-        self.assertEqual(d.get_string("holding", 0), "x" * 246)
+        self.assertEqual(d.get_value("holding", 0), "x" * 246)
 
 
 class ConfigTest(unittest.TestCase):

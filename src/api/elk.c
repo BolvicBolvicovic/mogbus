@@ -1053,14 +1053,14 @@ elk_device_point_at(const elk_device_t* dev, uint32_t index, elk_point_t* out)
 		out->type = (elk_value_type_t)((unsigned)out->type | ELK_RANGED);
 		switch (point->type)
 		{
-		case VT_U16: { out->value.range.as_u16 = (__typeof__(out->value.range.as_u16)){ (uint16_t)min, (uint16_t)max, (uint16_t)start }; } break;
-		case VT_S16: { out->value.range.as_s16 = (__typeof__(out->value.range.as_s16)){ (int16_t)min, (int16_t)max, (int16_t)start }; } break;
-		case VT_U32: { out->value.range.as_u32 = (__typeof__(out->value.range.as_u32)){ (uint32_t)min, (uint32_t)max, (uint32_t)start }; } break;
-		case VT_S32: { out->value.range.as_s32 = (__typeof__(out->value.range.as_s32)){ (int32_t)min, (int32_t)max, (int32_t)start }; } break;
-		case VT_F32: { out->value.range.as_f32 = (__typeof__(out->value.range.as_f32)){ (float)min, (float)max, (float)start }; } break;
-		case VT_F64: { out->value.range.as_f64 = (__typeof__(out->value.range.as_f64)){ min, max, start }; } break;
-		case VT_U64: { out->value.range.as_u64 = (__typeof__(out->value.range.as_u64)){ (uint64_t)min, (uint64_t)max, (uint64_t)start }; } break;
-		case VT_S64: { out->value.range.as_s64 = (__typeof__(out->value.range.as_s64)){ (int64_t)min, (int64_t)max, (int64_t)start }; } break;
+		case VT_U16: { out->range.as_u16 = (__typeof__(out->range.as_u16)){ (uint16_t)min, (uint16_t)max, (uint16_t)start }; } break;
+		case VT_S16: { out->range.as_s16 = (__typeof__(out->range.as_s16)){ (int16_t)min, (int16_t)max, (int16_t)start }; } break;
+		case VT_U32: { out->range.as_u32 = (__typeof__(out->range.as_u32)){ (uint32_t)min, (uint32_t)max, (uint32_t)start }; } break;
+		case VT_S32: { out->range.as_s32 = (__typeof__(out->range.as_s32)){ (int32_t)min, (int32_t)max, (int32_t)start }; } break;
+		case VT_F32: { out->range.as_f32 = (__typeof__(out->range.as_f32)){ (float)min, (float)max, (float)start }; } break;
+		case VT_F64: { out->range.as_f64 = (__typeof__(out->range.as_f64)){ min, max, start }; } break;
+		case VT_U64: { out->range.as_u64 = (__typeof__(out->range.as_u64)){ (uint64_t)min, (uint64_t)max, (uint64_t)start }; } break;
+		case VT_S64: { out->range.as_s64 = (__typeof__(out->range.as_s64)){ (int64_t)min, (int64_t)max, (int64_t)start }; } break;
 		case VT_BOOL:
 		case VT_STRING: break;
 		default: { INVALID_CODE_PATH; } break;
@@ -1779,114 +1779,188 @@ elk_device_write(elk_device_t* dev, elk_space_t space, uint32_t address,
 	return ELK_OK;
 }
 
-elk_result_t
-elk_device_get_value(elk_device_t* dev, elk_space_t space, uint32_t address, double* out)
+/** @brief Reads point @p index into @p out, in the type of the point. */
+static elk_result_t
+point_get(elk_t* ctx, device_t* dev, u32 index, elk_value_t* out, const char* what)
 {
-	elk_t*	ctx = dev ? dev->owner : NULL;
+	const point_t*	point = NULL;
 	val_t		val;
-	LOCK(ctx);
+	f64		n = 0;
 
-	if ((unsigned)space >= SPACE_COUNT ||
-	    !out)
-		return fail(ctx, ELK_ERR_INVALID, "invalid table or output pointer");
-	device_tick(dev, os_now_ms());
-	if (!device_get_point(dev, (space_kind_t)space, address, &val))
-		return fail(ctx, ELK_ERR_INVALID, "no numeric point starts at address %u", address);
-	*out = val.type == VAL_BOOL ? (val.b ? 1.0 : 0.0) : val.n;
+	if (!dev || !out)
+		return fail(ctx, ELK_ERR_INVALID, "a device and an output pointer are required");
+	if (index == DEVICE_MAX_POINTS)
+		return fail(ctx, ELK_ERR_INVALID, "no point %s", what);
+	point = &dev->points[index];
+	out->type = (elk_value_type_t)point->type;
+	if (point->type == VT_STRING)
+	{
+		if (!device_get_string(dev, point->space, point->address, out->text, out->text_size))
+			return fail(ctx, ELK_ERR_INVALID, "the text of the point %s does not fit in the buffer", what);
+		return ELK_OK;
+	}
+	if (!device_get_point_at(dev, index, &val))
+		return fail(ctx, ELK_ERR_INVALID, "no point %s", what);
+	n = val.type == VAL_BOOL ? (val.b ? 1.0 : 0.0) : val.n;
+	switch (point->type)
+	{
+		case VT_BOOL: { out->value.as_bool = n != 0; } break;
+		case VT_U16: { out->value.as_u16 = (u16)n; } break;
+		case VT_S16: { out->value.as_s16 = (s16)n; } break;
+		case VT_U32: { out->value.as_u32 = (u32)n; } break;
+		case VT_S32: { out->value.as_s32 = (s32)n; } break;
+		case VT_F32: { out->value.as_f32 = (float)n; } break;
+		case VT_F64: { out->value.as_f64 = n; } break;
+		case VT_U64: { out->value.as_u64 = n <= 0 ? 0 : (n >= 18446744073709551615.0 ? UINT64_MAX : (u64)n); } break;
+		case VT_S64: { out->value.as_s64 = n >= 9223372036854775807.0 ? INT64_MAX : (n <= -9223372036854775808.0 ? INT64_MIN : (s64)n); } break;
+		default: INVALID_CODE_PATH;
+	}
+	return ELK_OK;
+}
+
+/** @brief Checks @p in against point @p index and converts a numeric value to the library's form. */
+static elk_result_t
+point_value(elk_t* ctx, device_t* dev, u32 index, const elk_value_t* in, val_t* out, const char* what)
+{
+	const f64	limit = 9007199254740992.0;
+	f64		n = 0;
+
+	if (!dev || !in)
+		return fail(ctx, ELK_ERR_INVALID, "a device and a value are required");
+	if (index == DEVICE_MAX_POINTS)
+		return fail(ctx, ELK_ERR_INVALID, "no point %s", what);
+	if (dev->points[index].type == VT_STRING)
+	{
+		if (((unsigned)in->type & ELK_TYPE_MASK) != ELK_TYPE_STRING ||
+		    !in->text)
+			return fail(ctx, ELK_ERR_INVALID, "the point %s holds text", what);
+		return ELK_OK;
+	}
+	switch ((elk_value_type_t)((unsigned)in->type & ELK_TYPE_MASK))
+	{
+		case ELK_TYPE_BOOL: { n = in->value.as_bool ? 1.0 : 0.0; } break;
+		case ELK_TYPE_U16: { n = in->value.as_u16; } break;
+		case ELK_TYPE_S16: { n = in->value.as_s16; } break;
+		case ELK_TYPE_U32: { n = in->value.as_u32; } break;
+		case ELK_TYPE_S32: { n = in->value.as_s32; } break;
+		case ELK_TYPE_F32: { n = in->value.as_f32; } break;
+		case ELK_TYPE_F64: { n = in->value.as_f64; } break;
+		case ELK_TYPE_U64:
+		{
+			if (in->value.as_u64 > (u64)limit)
+				return fail(ctx, ELK_ERR_INVALID, "an integer above 2^53 does not fit the point %s", what);
+			n = (f64)in->value.as_u64;
+		} break;
+		case ELK_TYPE_S64:
+		{
+			if (in->value.as_s64 > (s64)limit ||
+			    in->value.as_s64 < -(s64)limit)
+				return fail(ctx, ELK_ERR_INVALID, "an integer above 2^53 does not fit the point %s", what);
+			n = (f64)in->value.as_s64;
+		} break;
+		case ELK_TYPE_STRING: { return fail(ctx, ELK_ERR_INVALID, "the point %s is not text", what); } break;
+		default: return fail(ctx, ELK_ERR_INVALID, "unknown value type %d", (int)in->type);
+	}
+	if (dev->points[index].type == VT_BOOL)
+	{
+		out->type = VAL_BOOL;
+		out->b    = n != 0;
+		return ELK_OK;
+	}
+	if (!device_value_in_limits(dev, index, n))
+		return fail(ctx, ELK_ERR_INVALID, "the value is outside the range of the point %s", what);
+	out->type = VAL_NUM;
+	out->n    = n;
 	return ELK_OK;
 }
 
 elk_result_t
-elk_device_set_value(elk_device_t* dev, elk_space_t space, uint32_t address, double value)
+elk_device_get_value(elk_device_t* dev, elk_space_t space, uint32_t address, elk_value_t* out)
 {
 	elk_t*	ctx = dev ? dev->owner : NULL;
-	val_t		val = { 0 };
+	char	what[48];
 	LOCK(ctx);
 
 	if ((unsigned)space >= SPACE_COUNT)
 		return fail(ctx, ELK_ERR_INVALID, "invalid table");
 	device_tick(dev, os_now_ms());
-	if (space_is_bit((space_kind_t)space))
-	{
-		val.type = VAL_BOOL;
-		val.b    = value != 0;
-	}
-	else
-	{
-		val.type = VAL_NUM;
-		val.n    = value;
-	}
-	if (val.type == VAL_NUM &&
-	    !device_value_in_limits(dev, device_find_point(dev, (space_kind_t)space, address), val.n))
-		return fail(ctx, ELK_ERR_INVALID, "the value is outside the range of the point at address %u", address);
-	if (!device_set_point(dev, (space_kind_t)space, address, &val))
-		return fail(ctx, ELK_ERR_INVALID, "no numeric point starts at address %u", address);
-	return ELK_OK;
+	snprintf(what, sizeof(what), "starts at address %u", address);
+	return point_get(ctx, dev, device_find_point(dev, (space_kind_t)space, address), out, what);
 }
 
 elk_result_t
-elk_device_get_point_value(elk_device_t* dev, const char* name, double* out)
+elk_device_set_value(elk_device_t* dev, elk_space_t space, uint32_t address, const elk_value_t* value)
 {
-	elk_t*	ctx = dev ? dev->owner : NULL;
-	val_t	val;
-	u32	index;
+	elk_t*		ctx = dev ? dev->owner : NULL;
+	val_t		val = { 0 };
+	char		what[48];
+	u32		index = 0;
+	elk_result_t	result = ELK_OK;
 	LOCK(ctx);
 
-	if (!dev ||
-	    !name ||
-	    !out)
-		return fail(ctx, ELK_ERR_INVALID, "a device, a point name and an output pointer are required");
+	if (!dev)
+		return fail(ctx, ELK_ERR_INVALID, "a device is required");
+	if ((unsigned)space >= SPACE_COUNT)
+		return fail(ctx, ELK_ERR_INVALID, "invalid table");
 	device_tick(dev, os_now_ms());
-	index = device_find_point_named(dev, name);
-	if (!device_get_point_at(dev, index, &val))
-		return fail(ctx, ELK_ERR_INVALID, "no numeric point named '%s'", name);
-	*out = val.type == VAL_BOOL ? (val.b ? 1.0 : 0.0) : val.n;
+	snprintf(what, sizeof(what), "starts at address %u", address);
+	index  = device_find_point(dev, (space_kind_t)space, address);
+	result = point_value(ctx, dev, index, value, &val, what);
+	if (result != ELK_OK)
+		return result;
+	if (dev->points[index].type == VT_STRING)
+	{
+		if (!device_set_string(dev, (space_kind_t)space, address, value->text))
+			return fail(ctx, ELK_ERR_INVALID, "the text is longer than its registers (point at address %u)", address);
+		return ELK_OK;
+	}
+	if (!device_set_point(dev, (space_kind_t)space, address, &val))
+		return fail(ctx, ELK_ERR_INVALID, "no point %s", what);
 	return ELK_OK;
 }
 
 elk_result_t
-elk_device_set_point_value(elk_device_t* dev, const char* name, double value)
+elk_device_get_point_value(elk_device_t* dev, const char* name, elk_value_t* out)
 {
 	elk_t*	ctx = dev ? dev->owner : NULL;
-	val_t	val = { 0 };
-	u32	index;
+	char	what[DEVICE_POINT_NAME_MAX + 16];
 	LOCK(ctx);
 
 	if (!dev ||
 	    !name)
 		return fail(ctx, ELK_ERR_INVALID, "a device and a point name are required");
 	device_tick(dev, os_now_ms());
-	index = device_find_point_named(dev, name);
-	if (index != DEVICE_MAX_POINTS &&
-	    dev->points[index].type == VT_BOOL)
-	{
-		val.type = VAL_BOOL;
-		val.b    = value != 0;
-	}
-	else
-	{
-		val.type = VAL_NUM;
-		val.n    = value;
-	}
-	if (val.type == VAL_NUM &&
-	    !device_value_in_limits(dev, index, val.n))
-		return fail(ctx, ELK_ERR_INVALID, "the value is outside the range of point '%s'", name);
-	if (!device_set_point_host_at(dev, index, &val))
-		return fail(ctx, ELK_ERR_INVALID, "no numeric point named '%s'", name);
-	return ELK_OK;
+	snprintf(what, sizeof(what), "named '%s'", name);
+	return point_get(ctx, dev, device_find_point_named(dev, name), out, what);
 }
 
 elk_result_t
-elk_device_get_string(elk_device_t* dev, elk_space_t space, uint32_t address,
-			 char* out, size_t size)
+elk_device_set_point_value(elk_device_t* dev, const char* name, const elk_value_t* value)
 {
-	elk_t*	ctx = dev ? dev->owner : NULL;
+	elk_t*		ctx = dev ? dev->owner : NULL;
+	val_t		val = { 0 };
+	char		what[DEVICE_POINT_NAME_MAX + 16];
+	u32		index = 0;
+	elk_result_t	result = ELK_OK;
 	LOCK(ctx);
-	if ((unsigned)space >= SPACE_COUNT)
-		return fail(ctx, ELK_ERR_INVALID, "invalid table");
-	if (!device_get_string(dev, (space_kind_t)space, address, out, size))
-		return fail(ctx, ELK_ERR_INVALID,
-			    "no string point starts at address %u, or the buffer is too small", address);
+
+	if (!dev ||
+	    !name)
+		return fail(ctx, ELK_ERR_INVALID, "a device and a point name are required");
+	device_tick(dev, os_now_ms());
+	snprintf(what, sizeof(what), "named '%s'", name);
+	index  = device_find_point_named(dev, name);
+	result = point_value(ctx, dev, index, value, &val, what);
+	if (result != ELK_OK)
+		return result;
+	if (dev->points[index].type == VT_STRING)
+	{
+		if (!device_set_string(dev, dev->points[index].space, dev->points[index].address, value->text))
+			return fail(ctx, ELK_ERR_INVALID, "the text is longer than its registers (point %s)", what);
+		return ELK_OK;
+	}
+	if (!device_set_point_host_at(dev, index, &val))
+		return fail(ctx, ELK_ERR_INVALID, "no point %s", what);
 	return ELK_OK;
 }
 
@@ -2212,20 +2286,6 @@ elk_device_set_mqtt_prefix(elk_device_t* dev, const char* prefix)
 		}
 	}
 	snprintf(dev->mqtt_prefix, sizeof(dev->mqtt_prefix), "%s", prefix);
-	return ELK_OK;
-}
-
-elk_result_t
-elk_device_set_string(elk_device_t* dev, elk_space_t space, uint32_t address,
-			 const char* text)
-{
-	elk_t*	ctx = dev ? dev->owner : NULL;
-	LOCK(ctx);
-	if ((unsigned)space >= SPACE_COUNT)
-		return fail(ctx, ELK_ERR_INVALID, "invalid table");
-	if (!device_set_string(dev, (space_kind_t)space, address, text))
-		return fail(ctx, ELK_ERR_INVALID,
-			    "no string point starts at address %u, or the text is too long", address);
 	return ELK_OK;
 }
 

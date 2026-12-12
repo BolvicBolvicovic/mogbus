@@ -149,4 +149,12 @@ device_t*	ts_make_device(arena_t* arena, u8 unit, space_kind_t space, u32 addres
 /* Adds `count` public-API u16 points of `space` at addresses 0.., with values base + address. */
 bool	ts_add_u16_points(elk_device_t* dev, elk_space_t space, u32 count, u16 base);
 
+/* The point value calls with a plain double or a text: what most tests need of an elk_value_t. */
+elk_result_t	ts_get_number(elk_device_t* dev, elk_space_t space, uint32_t address, double* out);
+elk_result_t	ts_set_number(elk_device_t* dev, elk_space_t space, uint32_t address, double value);
+elk_result_t	ts_get_point_number(elk_device_t* dev, const char* name, double* out);
+elk_result_t	ts_set_point_number(elk_device_t* dev, const char* name, double value);
+elk_result_t	ts_get_text(elk_device_t* dev, elk_space_t space, uint32_t address, char* out, size_t size);
+elk_result_t	ts_set_text(elk_device_t* dev, elk_space_t space, uint32_t address, const char* text);
+
 #endif

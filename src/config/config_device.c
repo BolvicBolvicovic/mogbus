@@ -619,8 +619,8 @@ start_value(const elk_point_t* point)
 /**
  * @brief Reads (range (min N) (max N)): the limits of the value.
  *
- * The start value of a static point moves into `value.range.start`, which shares its bytes with
- * the single value, so this runs after the behaviour was parsed.
+ * The start value of a static point moves into `range.start`, so this runs after the behaviour was
+ * parsed.
  */
 static bool
 parse_range(form_ctx_t* ctx, s7_pointer item, elk_point_t* point)
@@ -654,10 +654,11 @@ parse_range(form_ctx_t* ctx, s7_pointer item, elk_point_t* point)
 	       point->type == ELK_TYPE_U64 || point->type == ELK_TYPE_S64 || point->type == ELK_TYPE_F64 ? 8 : 4;
 	/* min, max and start are three consecutive members of the type, converted as the registers are. */
 	memset(&point->value, 0, sizeof(point->value));
+	memset(&point->range, 0, sizeof(point->range));
 	for (u32 i = 0; i < 3; i++)
 	{
 		set_start_value(&scratch, limit[i]);
-		memcpy((char*)&point->value.range + i * size, &scratch.value, size);
+		memcpy((char*)&point->range + i * size, &scratch.value, size);
 	}
 	point->type = (elk_value_type_t)((unsigned)point->type | ELK_RANGED);
 	return true;

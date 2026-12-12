@@ -58,6 +58,9 @@ typedef enum elk_space_t elk_space_t;
 typedef enum elk_value_type_t elk_value_type_t;
 typedef enum elk_word_order_t elk_word_order_t;
 typedef enum elk_byte_order_t elk_byte_order_t;
+typedef union elk_scalar_t elk_scalar_t;
+typedef union elk_range_t elk_range_t;
+typedef struct elk_value_t elk_value_t;
 typedef enum elk_point_kind_t elk_point_kind_t;
 typedef enum elk_corrupt_mode_t elk_corrupt_mode_t;
 typedef struct elk_fault_t elk_fault_t;
@@ -386,8 +389,87 @@ struct elk_function_ids_t
 	uint8_t		modbus;	/**< user-defined function code, 1-127 and not one elk implements */
 };
 
-/** @brief The limits and start value of a ranged point, for the member of `elk_point_t.value.range` of type T. */
+/** @brief A struct of the limits and start value of a ranged point, for the member of elk_range_t of type T. */
 #define ELK_LIMITS(T) struct { T min, max, start; }
+
+/**
+ * @brief The number or bit of a value: the member that matches its `elk_value_type_t`.
+ *
+ * It is what a point holds as its start value (elk_point_t::value) and what a device, a client or a
+ * remote moves (elk_value_t). Set and read only the member of the type; a string has none.
+ */
+union elk_scalar_t
+{
+	uint64_t	as_u64;		/**< ELK_TYPE_U64 */
+	int64_t		as_s64;		/**< ELK_TYPE_S64 */
+	double		as_f64;		/**< ELK_TYPE_F64 */
+	uint32_t	as_u32;		/**< ELK_TYPE_U32 */
+	int32_t		as_s32;		/**< ELK_TYPE_S32 */
+	float		as_f32;		/**< ELK_TYPE_F32 */
+	uint16_t	as_u16;		/**< ELK_TYPE_U16 */
+	int16_t		as_s16;		/**< ELK_TYPE_S16 */
+	bool		as_bool;	/**< ELK_TYPE_BOOL: coils and discrete inputs */
+};
+
+/**
+ * @brief One value of a point: a type, the scalar of that type, or text. The one way a value goes
+ *        in or out of a device (elk_device_get_value() and the other `elk_device_*_value()` calls).
+ *
+ * `type` is an elk_value_type_t (the ELK_RANGED flag is ignored). On a read it is the type of the
+ * point and the member of `value` that matches it is set; for a string point (ELK_TYPE_STRING) the
+ * caller sets `text` and `text_size` first and the text is written to `text`, NUL-terminated. On a
+ * write a bit point takes a bool or any number (nonzero is on), a numeric point takes a number of
+ * any numeric type that fits it, a string point takes text (`text`; `text_size` is ignored). Values
+ * are doubles inside the library, so an integer above 2^53 is refused on a write and rounded on a
+ * read.
+ */
+struct elk_value_t
+{
+	elk_value_type_t	type;		/**< which member of `value` holds the value, or ELK_TYPE_STRING */
+	elk_scalar_t		value;		/**< the number or bit; not used for text */
+	char*			text;		/**< ELK_TYPE_STRING: the text; a buffer of the caller on a read */
+	size_t			text_size;	/**< ELK_TYPE_STRING, read: size of `text` (2 * length + 1 holds any text) */
+};
+
+/** @brief An elk_value_t holding a bit, for a write: `elk_device_set_value(dev, space, address, &ELK_BOOL(true))`. */
+#define ELK_BOOL(v)	((elk_value_t){ .type = ELK_TYPE_BOOL, .value = { .as_bool = (v) } })
+/** @brief An elk_value_t holding a u16. */
+#define ELK_U16(v)	((elk_value_t){ .type = ELK_TYPE_U16, .value = { .as_u16 = (v) } })
+/** @brief An elk_value_t holding an s16. */
+#define ELK_S16(v)	((elk_value_t){ .type = ELK_TYPE_S16, .value = { .as_s16 = (v) } })
+/** @brief An elk_value_t holding a u32. */
+#define ELK_U32(v)	((elk_value_t){ .type = ELK_TYPE_U32, .value = { .as_u32 = (v) } })
+/** @brief An elk_value_t holding an s32. */
+#define ELK_S32(v)	((elk_value_t){ .type = ELK_TYPE_S32, .value = { .as_s32 = (v) } })
+/** @brief An elk_value_t holding a float32. */
+#define ELK_F32(v)	((elk_value_t){ .type = ELK_TYPE_F32, .value = { .as_f32 = (v) } })
+/** @brief An elk_value_t holding a u64. */
+#define ELK_U64(v)	((elk_value_t){ .type = ELK_TYPE_U64, .value = { .as_u64 = (v) } })
+/** @brief An elk_value_t holding an s64. */
+#define ELK_S64(v)	((elk_value_t){ .type = ELK_TYPE_S64, .value = { .as_s64 = (v) } })
+/** @brief An elk_value_t holding a float64. */
+#define ELK_F64(v)	((elk_value_t){ .type = ELK_TYPE_F64, .value = { .as_f64 = (v) } })
+/** @brief An elk_value_t holding text, for a write. */
+#define ELK_TEXT(s)	((elk_value_t){ .type = ELK_TYPE_STRING, .text = (char*)(s) })
+
+/**
+ * @brief The limits and start value of a ranged point, in the member that matches its type.
+ *
+ * `min <= start <= max` is checked for a static point; a ramp, sine or lag point has its own start,
+ * `start` is ignored there, and its ramp bounds, sine `offset +- amplitude`, lag `initial` and
+ * constant lag goal must lie inside `min`..`max`.
+ */
+union elk_range_t
+{
+	ELK_LIMITS(uint64_t)	as_u64;	/**< ELK_TYPE_U64 */
+	ELK_LIMITS(int64_t)	as_s64;	/**< ELK_TYPE_S64 */
+	ELK_LIMITS(double)	as_f64;	/**< ELK_TYPE_F64 */
+	ELK_LIMITS(uint32_t)	as_u32;	/**< ELK_TYPE_U32 */
+	ELK_LIMITS(int32_t)	as_s32;	/**< ELK_TYPE_S32 */
+	ELK_LIMITS(float)	as_f32;	/**< ELK_TYPE_F32 */
+	ELK_LIMITS(uint16_t)	as_u16;	/**< ELK_TYPE_U16 */
+	ELK_LIMITS(int16_t)	as_s16;	/**< ELK_TYPE_S16 */
+};
 
 /**
  * @brief One data point.
@@ -410,7 +492,7 @@ struct elk_function_ids_t
  * | ELK_WORDS_LOW_FIRST | ELK_BYTES_LITTLE | 0x0D0C 0x0B0A | DCBA |
  *
  * A string point has `length` registers of two ASCII bytes each, holding or input table only;
- * read and replace it with elk_device_get_string() and elk_device_set_string(). `read_only`
+ * read and replace it with elk_device_get_value() and elk_device_set_value(). `read_only`
  * makes every Modbus write that touches the point fail with exception 02, like a point
  * without the `writable` flag in a config.
  */
@@ -420,42 +502,14 @@ struct elk_point_t
 						     the MQTT topic; a zeroed point is a
 						     coil point */
 	elk_value_type_t	type;		/**< register encoding; OR in ELK_RANGED to give the point a range
-						     (`.type = ELK_TYPE_U16 | ELK_RANGED`), see `value.range` */
+						     (`.type = ELK_TYPE_U16 | ELK_RANGED`), see `range` */
 	elk_word_order_t	word_order;	/**< 32- and 64-bit types only */
 	elk_point_kind_t	kind;		/**< static, ramp, sine, lag or clock; noise and degradation
 						     apply to the first four */
-	/** @brief The start value of ELK_POINT_STATIC: set the member that matches `type` (strings use `text`). */
-	union
-	{
-		uint64_t	as_u64;		/**< ELK_TYPE_U64 */
-		int64_t		as_s64;		/**< ELK_TYPE_S64 */
-		double		as_f64;		/**< ELK_TYPE_F64 */
-		uint32_t	as_u32;		/**< ELK_TYPE_U32 */
-		int32_t		as_s32;		/**< ELK_TYPE_S32 */
-		float		as_f32;		/**< ELK_TYPE_F32 */
-		uint16_t	as_u16;		/**< ELK_TYPE_U16 */
-		int16_t		as_s16;		/**< ELK_TYPE_S16 */
-		bool		as_bool;	/**< ELK_TYPE_BOOL: coils and discrete inputs */
-		/**
-		 * @brief With ELK_RANGED, the start value and the limits, in the member that matches the type.
-		 *
-		 * It shares its bytes with the single value above, so a ranged point has no `as_u16`: read
-		 * `range.as_u16`. `min <= start <= max` is checked for a static point; a ramp, sine or lag
-		 * point has its own start, `start` is ignored there, and its ramp bounds, sine
-		 * `offset +- amplitude`, lag `initial` and constant lag goal must lie inside `min`..`max`.
-		 */
-		union
-		{
-			ELK_LIMITS(uint64_t)	as_u64;	/**< ELK_TYPE_U64 */
-			ELK_LIMITS(int64_t)	as_s64;	/**< ELK_TYPE_S64 */
-			ELK_LIMITS(double)	as_f64;	/**< ELK_TYPE_F64 */
-			ELK_LIMITS(uint32_t)	as_u32;	/**< ELK_TYPE_U32 */
-			ELK_LIMITS(int32_t)	as_s32;	/**< ELK_TYPE_S32 */
-			ELK_LIMITS(float)	as_f32;	/**< ELK_TYPE_F32 */
-			ELK_LIMITS(uint16_t)	as_u16;	/**< ELK_TYPE_U16 */
-			ELK_LIMITS(int16_t)	as_s16;	/**< ELK_TYPE_S16 */
-		} range;				/**< ELK_RANGED */
-	} value;				/**< ELK_POINT_STATIC */
+	elk_scalar_t		value;		/**< ELK_POINT_STATIC, not ranged: the start value, in the member that
+						     matches `type` (a string uses `text`) */
+	elk_range_t		range;		/**< ELK_RANGED: the start value and the limits, in the member that
+						     matches `type`; `value` is ignored */
 	/** @brief Ramp parameters, used when `kind` is ELK_POINT_RAMP. */
 	struct
 	{
@@ -986,7 +1040,7 @@ ELK_API bool		elk_endpoint_fault(elk_endpoint_t* endpoint, elk_fault_kind_t kind
  * fields are filled (`space`, `address`, `type`, `word_order`, `byte_order`, `length`, `read_only`,
  * `clock_field`, `clock_utc`) and, for a point with a time behaviour, its parameters (`sine`,
  * `lag`, `noise`, `degradation`); `value`, `ramp` and `text` are zero, and read the current value with
- * elk_device_get_value() or elk_device_get_string(). `kind` also takes ELK_POINT_MODEL for
+ * elk_device_get_value(). `kind` also takes ELK_POINT_MODEL for
  * a static value with noise or degradation, and ELK_POINT_MACHINE for a point a machine drives.
  *
  * @param dev Device.
@@ -1049,97 +1103,70 @@ ELK_API elk_result_t	elk_device_write(elk_device_t* dev, elk_space_t space, uint
 /**
  * @brief Reads the decoded value of the point that starts at @p address.
  *
- * @p address is the point's first address, not an address inside it. Bit points read as
- * 0.0 or 1.0. 64-bit integers above 2^53 are rounded to the nearest double.
+ * @p address is the point's first address, not an address inside it. @p out gets the type of the
+ * point (see elk_value_t); for a string point set `out->text` and `out->text_size` first.
+ * Integers above 2^53 are rounded to the nearest double.
  *
  * @param dev Device.
  * @param space Table.
  * @param address First address of the point.
  * @param out Receives the value.
- * @return ELK_OK, or ELK_ERR_INVALID if no point starts at @p address, or the point is a
- *         string (use elk_device_get_string()). The message is in elk_last_error().
+ * @return ELK_OK, or ELK_ERR_INVALID if no point starts at @p address, or the text buffer is too
+ *         small (2 * length + 1 bytes hold any text). The message is in elk_last_error().
  */
 ELK_API elk_result_t	elk_device_get_value(elk_device_t* dev, elk_space_t space,
-							uint32_t address, double* out);
+							uint32_t address, elk_value_t* out);
 /**
  * @brief Sets a point's value from the host side, like a machine output.
  *
- * Works on every space, including read-only ones. The point becomes host-owned: a ramp stops
- * and client writes to it get Modbus exception 02 until the device restarts. Use
- * elk_device_write() to change a value the way a client would. It never calls the access hook
- * and never runs point callbacks or actions.
+ * Works on every space, including read-only ones. A numeric point becomes host-owned: a ramp
+ * stops and client writes to it get Modbus exception 02 until the device restarts. Use
+ * elk_device_write() to change a value the way a client would. A string point is not made
+ * host-owned: clients can still write it, and a restart restores the configured text. It never
+ * calls the access hook and never runs point callbacks or actions.
  *
  * @param dev Device.
  * @param space Table.
  * @param address First address of the point.
- * @param value New value; for bit points nonzero means on.
- * @return ELK_OK, or ELK_ERR_INVALID if no point starts at @p address, or the point is a
- *         string (use elk_device_set_string()). The message is in elk_last_error().
+ * @param value New value: for a bit point a bool or a number (nonzero is on), for a numeric point
+ *              a number of any kind, for a string point text of at most 2 * length bytes.
+ * @return ELK_OK, or ELK_ERR_INVALID if no point starts at @p address, or the value does not suit
+ *         the point (its type, its range, an integer above 2^53, a text too long). The message
+ *         is in elk_last_error().
  */
 ELK_API elk_result_t	elk_device_set_value(elk_device_t* dev, elk_space_t space,
-							uint32_t address, double value);
+							uint32_t address, const elk_value_t* value);
 
 /**
  * @brief Reads the decoded value of the point called @p name, mapped or not.
  *
  * This is the way to reach a point without a Modbus mapping, which has no table and address.
- * It also works on mapped points. If two points share a name the first one is read.
+ * It also works on mapped points. If two points share a name the first one is read. The value is
+ * as for elk_device_get_value().
  *
  * @param dev Device.
  * @param name Point name, as given to `name` of elk_point_t or `(point "NAME" ...)`.
- * @param out Receives the value; bit points read as 0.0 or 1.0.
- * @return ELK_OK, or ELK_ERR_INVALID if no point has that name or it is a string. The
- *         message is in elk_last_error().
+ * @param out Receives the value.
+ * @return ELK_OK, or ELK_ERR_INVALID if no point has that name or the text buffer is too small.
+ *         The message is in elk_last_error().
  */
 ELK_API elk_result_t	elk_device_get_point_value(elk_device_t* dev, const char* name,
-							double* out);
+							elk_value_t* out);
 
 /**
  * @brief Sets the value of the point called @p name from the host side, mapped or not.
  *
- * Like elk_device_set_value() (the point becomes host-owned, no hook, callback or action
- * runs), but addressed by name so that it also reaches a point without a Modbus mapping.
+ * Like elk_device_set_value(), but addressed by name so that it also reaches a point without a
+ * Modbus mapping.
  *
  * @param dev Device.
  * @param name Point name.
- * @param value New value; for bit points nonzero means on.
- * @return ELK_OK, or ELK_ERR_INVALID if no point has that name or it is a string. The
- *         message is in elk_last_error().
+ * @param value New value, as for elk_device_set_value().
+ * @return ELK_OK, or ELK_ERR_INVALID if no point has that name or the value does not suit it.
+ *         The message is in elk_last_error().
  */
 ELK_API elk_result_t	elk_device_set_point_value(elk_device_t* dev, const char* name,
-							double value);
-
-/**
- * @brief Reads a string point as text, up to its first NUL byte.
- *
- * Reflects client writes. The bytes are returned as stored; clients can write any byte.
- *
- * @param dev Device.
- * @param space ELK_HOLDING or ELK_INPUT.
- * @param address First address of the string point.
- * @param out Receives the NUL-terminated text.
- * @param size Size of @p out; at most 2*length + 1 bytes are needed.
- * @return ELK_OK, or ELK_ERR_INVALID if no string point starts at @p address or @p out is
- *         too small. The message is in elk_last_error().
- */
-ELK_API elk_result_t	elk_device_get_string(elk_device_t* dev, elk_space_t space,
-							 uint32_t address, char* out, size_t size);
-
-/**
- * @brief Replaces a string point's text from the host side, NUL padded.
- *
- * Unlike elk_device_set_value() it does not make the point host-owned: clients can still
- * write it, and a restart restores the configured text.
- *
- * @param dev Device.
- * @param space ELK_HOLDING or ELK_INPUT.
- * @param address First address of the string point.
- * @param text NUL-terminated text, at most 2*length bytes.
- * @return ELK_OK, or ELK_ERR_INVALID if no string point starts at @p address or @p text is
- *         too long. The message is in elk_last_error().
- */
-ELK_API elk_result_t	elk_device_set_string(elk_device_t* dev, elk_space_t space,
-							 uint32_t address, const char* text);
+							const elk_value_t* value);
 
 /** @brief Kind of Modbus client access an access hook, a point callback or a custom fault handler is asked about. */
 enum elk_access_kind_t
@@ -1240,7 +1267,7 @@ ELK_API elk_result_t	elk_device_set_access_hook(elk_device_t* dev, elk_access_fn
  *
  * Only Modbus client requests call it (FC 01-04, the read half of 17 and the `registers`
  * action of a user-defined function code), never host reads (elk_device_read(),
- * elk_device_get_string(), the HTTP control API or machines), which see the stored value.
+ * elk_device_get_value(), the HTTP control API or machines), which see the stored value.
  * The callback runs next to the point's `on-read` actions from a config, in address order,
  * and may refresh the value with elk_device_set_value(); the served value is read after every
  * callback and action ran. It cannot end the request: a device-wide access hook may still

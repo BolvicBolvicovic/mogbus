@@ -120,7 +120,7 @@ class PumpStationTest(unittest.TestCase):
         with self.assertRaises(ModbusException) as raised:
             self.plc.write_registers(ps.SITE_NAME, [0x4B4F])
         self.assertEqual(raised.exception.code, 2)
-        self.assertEqual(self.station.dev.get_string("holding", ps.SITE_NAME), "NORTH-01")
+        self.assertEqual(self.station.dev.get_value("holding", ps.SITE_NAME), "NORTH-01")
 
     def test_client_survives_an_injected_exception(self):
         self.station.http("PUT", "/api/devices/1/faults/error", {"code": 6})

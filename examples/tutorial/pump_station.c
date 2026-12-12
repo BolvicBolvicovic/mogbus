@@ -260,6 +260,24 @@ on_run_write(void* user, elk_device_t* dev, const elk_access_t* a)
 	printf("  client write: FC %02X, run command %u\n", a->function_code, a->values[0]);
 }
 
+/** @brief The number a point holds, or @p fallback if the host cannot read it. */
+static double
+host_number(elk_device_t* dev, elk_space_t space, uint32_t address, double fallback)
+{
+	elk_value_t	value = { 0 };
+
+	if (elk_device_get_value(dev, space, address, &value) != ELK_OK)
+		return fallback;
+	switch (value.type)
+	{
+		case ELK_TYPE_BOOL: { return value.value.as_bool ? 1.0 : 0.0; } break;
+		case ELK_TYPE_U16: { return value.value.as_u16; } break;
+		case ELK_TYPE_U32: { return value.value.as_u32; } break;
+		case ELK_TYPE_F32: { return value.value.as_f32; } break;
+		default: return fallback;
+	}
+}
+
 /**
  * @brief On-read callback of the motor current: runs before the table value is served, so the
  *        client always reads the current of the running pump, however slow the host loop is.
@@ -270,7 +288,7 @@ on_current_read(void* user, elk_device_t* dev, const elk_access_t* a)
 	struct station*	st = user;
 
 	(void)a;
-	elk_device_set_value(dev, ELK_INPUT, IN_CURRENT, st->pump ? 85 : 0);
+	elk_device_set_value(dev, ELK_INPUT, IN_CURRENT, &ELK_U16(st->pump ? 85 : 0));
 }
 
 /** @brief Moves the process forward by dt seconds and publishes it with host-side writes. */
@@ -283,8 +301,8 @@ simulate(struct station* st, double dt)
 	uint16_t		coil = 0;
 	bool			pump = st->pump;
 
-	elk_device_get_value(dev, ELK_HOLDING, HOLD_MODE, &mode);
-	elk_device_get_value(dev, ELK_HOLDING, HOLD_SETPOINT, &setpoint);
+	mode     = host_number(dev, ELK_HOLDING, HOLD_MODE, mode);
+	setpoint = host_number(dev, ELK_HOLDING, HOLD_SETPOINT, setpoint);
 	elk_device_read(dev, ELK_COIL, COIL_RUN, 1, &coil);
 
 	if (mode == MODE_OFF)
@@ -332,12 +350,12 @@ simulate(struct station* st, double dt)
 
 	/* set_value makes a point host-owned: right for sensor readings clients must not write. The
 	 * motor current is not published here: its on-read callback computes it when a client asks. */
-	elk_device_set_value(dev, ELK_INPUT, IN_LEVEL, st->level);
-	elk_device_set_value(dev, ELK_INPUT, IN_OUTFLOW, pump ? 120.0 : 0.0);
-	elk_device_set_value(dev, ELK_INPUT, IN_RUN_SECONDS, (double)(uint32_t)st->run_s);
-	elk_device_set_value(dev, ELK_DISCRETE, DISC_HIGH, st->high);
-	elk_device_set_value(dev, ELK_DISCRETE, DISC_LOW, st->low);
-	elk_device_set_value(dev, ELK_DISCRETE, DISC_RUNNING, pump);
+	elk_device_set_value(dev, ELK_INPUT, IN_LEVEL, &ELK_F32((float)st->level));
+	elk_device_set_value(dev, ELK_INPUT, IN_OUTFLOW, &ELK_F32(pump ? 120.0f : 0.0f));
+	elk_device_set_value(dev, ELK_INPUT, IN_RUN_SECONDS, &ELK_U32((uint32_t)st->run_s));
+	elk_device_set_value(dev, ELK_DISCRETE, DISC_HIGH, &ELK_BOOL(st->high));
+	elk_device_set_value(dev, ELK_DISCRETE, DISC_LOW, &ELK_BOOL(st->low));
+	elk_device_set_value(dev, ELK_DISCRETE, DISC_RUNNING, &ELK_BOOL(pump));
 }
 
 static double
@@ -475,6 +493,7 @@ self_test(elk_endpoint_t* endpoint, const elk_endpoint_options_t* options, struc
 	uint8_t		r[260];
 	uint8_t*	pdu = r + 7;
 	char		text[32];
+	elk_value_t	site = { .type = ELK_TYPE_STRING };
 	double		sp = 0;
 	double		mode = 0;
 	uint8_t		write_setpoint[] = { 0x10, 0, HOLD_SETPOINT, 0, 2, 4, 0, 0, 0, 0 };
@@ -515,7 +534,8 @@ self_test(elk_endpoint_t* endpoint, const elk_endpoint_options_t* options, struc
 	check(exchange(endpoint, fd, unit, write_setpoint, sizeof(write_setpoint), r) == 5 && pdu[0] == 0x10,
 	      "FC 16 setpoint 3.0 m is accepted");
 	check(st->events == events_before + 1, "the on-write callback logged the setpoint event");
-	check(elk_device_get_value(st->dev, ELK_HOLDING, HOLD_SETPOINT, &sp) == ELK_OK && sp == 3.0,
+	sp = host_number(st->dev, ELK_HOLDING, HOLD_SETPOINT, -1);
+	check(sp == 3.0,
 	      "the host reads the new setpoint back");
 	check(exchange(endpoint, fd, unit, write_site, sizeof(write_site), r) == 2 && is_exception(pdu, 0x10, 2),
 	      "FC 16 on the read-only site name: exception 02");
@@ -523,7 +543,8 @@ self_test(elk_endpoint_t* endpoint, const elk_endpoint_options_t* options, struc
 	write_mode[4] = 7;
 	check(exchange(endpoint, fd, unit, write_mode, sizeof(write_mode), r) == 5 && pdu[0] == 6,
 	      "FC 06 mode 7 is applied, the on-write callback repairs it");
-	check(elk_device_get_value(st->dev, ELK_HOLDING, HOLD_MODE, &mode) == ELK_OK && mode == MODE_AUTO,
+	mode = host_number(st->dev, ELK_HOLDING, HOLD_MODE, -1);
+	check(mode == MODE_AUTO,
 	      "the mode reads back as the last good one");
 	write_mode[4] = MODE_MANUAL;
 	check(exchange(endpoint, fd, unit, write_mode, sizeof(write_mode), r) == 5, "FC 06 switches to manual");
@@ -554,8 +575,10 @@ self_test(elk_endpoint_t* endpoint, const elk_endpoint_options_t* options, struc
 
 	write_mode[4] = MODE_AUTO;
 	check(exchange(endpoint, fd, unit, write_mode, sizeof(write_mode), r) == 5, "FC 06 switches back to auto");
-	check(elk_device_get_string(st->dev, ELK_HOLDING, HOLD_SITE, text, sizeof(text)) == ELK_OK &&
-	      strcmp(text, "NORTH-01") == 0, "the host reads the site name with elk_device_get_string");
+	site.text      = text;
+	site.text_size = sizeof(text);
+	check(elk_device_get_value(st->dev, ELK_HOLDING, HOLD_SITE, &site) == ELK_OK &&
+	      strcmp(text, "NORTH-01") == 0, "the host reads the site name with elk_device_get_value");
 	check(st->repaired == 2 && st->accepted >= 5,
 	      "the callbacks repaired 2 writes and counted the accepted ones");
 	close(fd);
@@ -589,9 +612,9 @@ status_block(void* user, elk_device_t* dev, const elk_call_t* call, elk_reply_t*
 		out->code = 3;
 		return;
 	}
-	elk_device_get_value(dev, ELK_HOLDING, HOLD_MODE, &mode);
-	elk_device_get_value(dev, ELK_INPUT, IN_LEVEL, &level);
-	elk_device_get_value(dev, ELK_INPUT, IN_OUTFLOW, &outflow);
+	mode    = host_number(dev, ELK_HOLDING, HOLD_MODE, mode);
+	level   = host_number(dev, ELK_INPUT, IN_LEVEL, level);
+	outflow = host_number(dev, ELK_INPUT, IN_OUTFLOW, outflow);
 	elk_device_read(dev, ELK_DISCRETE, DISC_HIGH, 3, bits);
 	for (int i = 0; i < 3; i++)
 		discrete[0] |= (uint8_t)((bits[i] ? 1 : 0) << i);

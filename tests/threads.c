@@ -58,8 +58,8 @@ reentrant_read(void* user, elk_device_t* dev, const elk_access_t* access)
 
 	(void)access;
 	atomic_fetch_add(&fx->hook_calls, 1);
-	if (elk_device_get_value(dev, ELK_HOLDING, 2, &value) != ELK_OK ||
-	    elk_device_set_value(dev, ELK_HOLDING, 2, value + 1) != ELK_OK)
+	if (ts_get_number(dev, ELK_HOLDING, 2, &value) != ELK_OK ||
+	    ts_set_number(dev, ELK_HOLDING, 2, value + 1) != ELK_OK)
 		return;
 }
 
@@ -70,7 +70,7 @@ reentrant_fc(void* user, elk_device_t* dev, const elk_call_t* call, elk_reply_t*
 
 	(void)call;
 	atomic_fetch_add(&fx->fc_calls, 1);
-	if (elk_device_set_value(dev, ELK_HOLDING, 3, 7) != ELK_OK)
+	if (ts_set_number(dev, ELK_HOLDING, 3, 7) != ELK_OK)
 	{
 		reply->kind = ELK_REPLY_EXCEPTION;
 		reply->code = 4;
@@ -106,8 +106,8 @@ hammer_thread(void* arg)
 	{
 		double value = 0;
 
-		if (elk_device_set_value(h->fx->dev, ELK_HOLDING, h->address, i % 60000) != ELK_OK ||
-		    elk_device_get_value(h->fx->dev, ELK_HOLDING, h->address, &value) != ELK_OK ||
+		if (ts_set_number(h->fx->dev, ELK_HOLDING, h->address, i % 60000) != ELK_OK ||
+		    ts_get_number(h->fx->dev, ELK_HOLDING, h->address, &value) != ELK_OK ||
 		    value != (double)(i % 60000))
 			h->ok = false;
 	}
@@ -230,7 +230,7 @@ TEST(CallbacksMayCallBackIntoTheContext)
 	ASSERT_EQ(elk_client_read_holding_registers(client, 1, 0, 1, regs), ELK_OK);
 	ASSERT_EQ(elk_client_read_holding_registers(client, 1, 0, 1, regs), ELK_OK);
 	ASSERT_EQ(atomic_load(&fixture.hook_calls), 2);
-	ASSERT_EQ(elk_device_get_value(fixture.dev, ELK_HOLDING, 2, &value) == ELK_OK && value == 2);
+	ASSERT_EQ(ts_get_number(fixture.dev, ELK_HOLDING, 2, &value) == ELK_OK && value == 2);
 	{
 		elk_request_t request = { .unit = 1, .function_code = CUSTOM_FC, .reply = reply, .reply_cap = sizeof(reply) };
 
@@ -263,7 +263,7 @@ TEST(RunWithoutAnEndpointLetsHostThreadsIn)
 		nanosleep(&(struct timespec){ .tv_nsec = 3000000 }, NULL);
 		start = os_now_ms();
 
-		ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &value), ELK_OK);
+		ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &value), ELK_OK);
 		took  = os_now_ms() - start;
 		worst = took > worst ? took : worst;
 	}
@@ -364,7 +364,7 @@ TEST(TuiTicksDevicesForwardOnly)
 	wall = os_now_ms() - start;
 	for (u32 i = 0; i < SLOW_CLIENTS; i++)
 		ASSERT_EQ(pollers[i].ok);
-	ASSERT_EQ(elk_device_get_value(fx.dev, ELK_HOLDING, 0, &total), ELK_OK);
+	ASSERT_EQ(ts_get_number(fx.dev, ELK_HOLDING, 0, &total), ELK_OK);
 	ASSERT_MSG(total > 0 && total <= (double)(wall + TICK_SLACK_MS),
 		   "summed elapsed-ms %.0f over %llu ms", total, (unsigned long long)wall);
 }

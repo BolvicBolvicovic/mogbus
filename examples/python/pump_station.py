@@ -306,7 +306,7 @@ def main():
     dev, guards = build_station(ctx)
     info = dev.info()
     print(f"{info.name!r}, unit {info.unit_id}, points per table: {info.point_counts}")
-    print("site name from the host:", dev.get_string("holding", SITE_NAME))
+    print("site name from the host:", dev.get_value("holding", SITE_NAME))
     try:
         dev.add_point("holding", 1, "u16", 0)      # overlaps the setpoint's second register
     except elk.ElkError as exc:

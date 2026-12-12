@@ -116,7 +116,7 @@ count_seconds(void* argument)
 	for (int seconds = 1; ; seconds++)
 	{
 		sleep(1);
-		elk_device_set_value(dev, ELK_INPUT, 10, seconds);
+		elk_device_set_value(dev, ELK_INPUT, 10, &ELK_U32(seconds));
 	}
 	return NULL;
 }

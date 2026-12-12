@@ -33,7 +33,9 @@ directly and the library calls the node's hooks through the shared table. The li
 with `-sALLOW_TABLE_GROWTH=1`, exports `wasmMemory`/`wasmTable`, and exports the libc functions of
 `WASM_LIBC` for the nodes. [`tools/playground/headers.py`](https://github.com/BolvicBolvicovic/elk/blob/main/tools/playground/headers.py)
 bundles xcc's libc headers and `include/elk.h` into `c-headers.json`, the compiler's
-in-memory `/usr/include`.
+in-memory `/usr/include`. xcc asserts on a compound literal of `elk_value_t` (so the `ELK_BOOL()`,
+`ELK_U16()`, ..., `ELK_F64()` and `ELK_TEXT()` macros do not compile in a C node): a node declares
+the struct (`elk_value_t v = { .type = ELK_TYPE_F64, .value.as_f64 = 6 };`) and passes `&v`.
 
 ## Python nodes of the playground
 

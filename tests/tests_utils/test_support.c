@@ -1253,3 +1253,77 @@ ts_add_u16_points(elk_device_t* dev, elk_space_t space, u32 count, u16 base)
 	}
 	return true;
 }
+
+/** @brief The number an elk_value_t holds, as a double. */
+static double
+value_number(const elk_value_t* value)
+{
+	switch ((elk_value_type_t)((unsigned)value->type & ELK_TYPE_MASK))
+	{
+		case ELK_TYPE_BOOL: { return value->value.as_bool ? 1.0 : 0.0; } break;
+		case ELK_TYPE_U16: { return value->value.as_u16; } break;
+		case ELK_TYPE_S16: { return value->value.as_s16; } break;
+		case ELK_TYPE_U32: { return value->value.as_u32; } break;
+		case ELK_TYPE_S32: { return value->value.as_s32; } break;
+		case ELK_TYPE_F32: { return value->value.as_f32; } break;
+		case ELK_TYPE_U64: { return (double)value->value.as_u64; } break;
+		case ELK_TYPE_S64: { return (double)value->value.as_s64; } break;
+		case ELK_TYPE_F64: { return value->value.as_f64; } break;
+		default: return 0.0;
+	}
+}
+
+elk_result_t
+ts_get_number(elk_device_t* dev, elk_space_t space, uint32_t address, double* out)
+{
+	elk_value_t	value = { 0 };
+	elk_result_t	result = elk_device_get_value(dev, space, address, &value);
+
+	if (result == ELK_OK)
+		*out = value_number(&value);
+	return result;
+}
+
+elk_result_t
+ts_set_number(elk_device_t* dev, elk_space_t space, uint32_t address, double value)
+{
+	elk_value_t	in = ELK_F64(value);
+
+	return elk_device_set_value(dev, space, address, &in);
+}
+
+elk_result_t
+ts_get_point_number(elk_device_t* dev, const char* name, double* out)
+{
+	elk_value_t	value = { 0 };
+	elk_result_t	result = elk_device_get_point_value(dev, name, &value);
+
+	if (result == ELK_OK)
+		*out = value_number(&value);
+	return result;
+}
+
+elk_result_t
+ts_set_point_number(elk_device_t* dev, const char* name, double value)
+{
+	elk_value_t	in = ELK_F64(value);
+
+	return elk_device_set_point_value(dev, name, &in);
+}
+
+elk_result_t
+ts_get_text(elk_device_t* dev, elk_space_t space, uint32_t address, char* out, size_t size)
+{
+	elk_value_t	value = { .type = ELK_TYPE_STRING, .text = out, .text_size = size };
+	elk_result_t	result = elk_device_get_value(dev, space, address, &value);
+
+	return result == ELK_OK && value.type != ELK_TYPE_STRING ? ELK_ERR_INVALID : result;
+}
+
+elk_result_t
+ts_set_text(elk_device_t* dev, elk_space_t space, uint32_t address, const char* text)
+{
+	elk_value_t	in = ELK_TEXT(text);
+
+	return elk_device_set_value(dev, space, address, &in);
+}

@@ -28,6 +28,7 @@ main(void)
 	typedef elk_fault_target_t FT;
 	typedef elk_custom_fault_t CU;
 	typedef elk_remote_info_t RI;
+	typedef elk_value_t VL;
 
 	SIZE(O);
 	F(O, transport); F(O, address); F(O, port); F(O, path); F(O, fd); F(O, seed);
@@ -50,8 +51,8 @@ main(void)
 	F(PID, modbus); F(PID, mqtt);
 	F(P, type); F(P, word_order); F(P, kind); F(P, value); F(P, value.as_u64); F(P, value.as_s64); F(P, value.as_f64);
 	F(P, value.as_u32); F(P, value.as_s32); F(P, value.as_f32);
-	F(P, value.as_u16); F(P, value.as_s16); F(P, value.as_bool); F(P, value.range); F(P, value.range.as_u64); F(P, value.range.as_s64); F(P, value.range.as_f64); F(P, value.range.as_u32);
-	F(P, value.range.as_s32); F(P, value.range.as_f32); F(P, value.range.as_u16); F(P, value.range.as_s16); F(P, ramp);
+	F(P, value.as_u16); F(P, value.as_s16); F(P, value.as_bool); F(P, range); F(P, range.as_u64); F(P, range.as_s64); F(P, range.as_f64); F(P, range.as_u32);
+	F(P, range.as_s32); F(P, range.as_f32); F(P, range.as_u16); F(P, range.as_s16); F(P, ramp);
 	F(P, ramp.from); F(P, ramp.to); F(P, ramp.step); F(P, ramp.every_ms); F(P, ramp.mode);
 	F(P, byte_order); F(P, length); F(P, text); F(P, read_only); F(P, clock_field); F(P, clock_utc); F(P, note); F(P, unit);
 	F(P, sine); F(P, lag); F(P, noise); F(P, degradation);
@@ -105,6 +106,10 @@ main(void)
 	F(CU, address_filter); F(CU, address_first); F(CU, address_last); F(CU, target); F(CU, fn); F(CU, user);
 	printf("custom_fault_max %d %d %d\n", ELK_CUSTOM_FAULT_MAX, ELK_CUSTOM_FAULT_NAME_MAX,
 	       ELK_CUSTOM_FAULT_MAX_FCS);
+	SIZE(VL);
+	F(VL, type); F(VL, value); F(VL, value.as_bool); F(VL, value.as_u64); F(VL, value.as_s64); F(VL, value.as_f64);
+	F(VL, value.as_u32); F(VL, value.as_s32); F(VL, value.as_f32); F(VL, value.as_u16); F(VL, value.as_s16);
+	F(VL, text); F(VL, text_size);
 	SIZE(RI);
 	F(RI, name); F(RI, endpoint); F(RI, unit_id); F(RI, ok); F(RI, has_replied); F(RI, age_ms); F(RI, sent);
 	F(RI, replied); F(RI, failed); F(RI, dropped); F(RI, queued); F(RI, last_error);

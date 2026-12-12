@@ -69,7 +69,7 @@ main(void)
 {
 	elk_client_t*	c;
 	uint16_t		v[2] = { 0 };
-	double			value = 0;
+	elk_value_t		value = { 0 };
 
 	elk_set_log_level(ELK_LOG_WARN);
 	check(elk_create(&g_ctx) == ELK_OK, "create a context");
@@ -84,7 +84,7 @@ main(void)
 	      "tcp: blocking read answered by a server of the same instance");
 	check(elk_client_write_register(c, 1, 1, 7) == ELK_OK &&
 	      elk_device_get_value(elk_find_device(g_ctx, 1), ELK_HOLDING, 1, &value) == ELK_OK &&
-	      value == 7, "tcp: write reaches the device");
+	      value.type == ELK_TYPE_U16 && value.value.as_u16 == 7, "tcp: write reaches the device");
 	elk_client_close(c);
 
 	c = open_client(ELK_TRANSPORT_UDP, 1503, 1000);

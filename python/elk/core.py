@@ -43,7 +43,7 @@ The classes mirror `elk.h`: Context is `elk_create`/`elk_destroy`, Context.load_
 `elk_load_config`, Context.add_device/find_device `elk_add_device`/`elk_find_device`,
 Device.add_point `elk_device_add_point`, Device.read/write `elk_device_read/write` (raw
 registers), Device.get_value/set_value `elk_device_get_value/set_value` (decoded), Device.get_point_value/set_point_value `elk_device_get_point_value/set_point_value` (decoded, by name),
-Device.get_string/set_string `elk_device_get_string/set_string`, Device.set_access_hook
+Device.set_access_hook
 `elk_device_set_access_hook`, Device.set_written_hook `elk_device_set_written_hook`,
 Device.point_on_read/point_on_write `elk_point_on_read`/`elk_point_on_write`, Device.set_mqtt_prefix `elk_device_set_mqtt_prefix`, Device.add_function `elk_device_add_function`, Device.set_fault/clear_fault `elk_device_set_fault`/`elk_device_clear_fault`, Device.set_custom_fault/clear_custom_fault/custom_faults `elk_device_set_custom_fault`/`elk_device_clear_custom_fault`/`elk_device_custom_fault_at`, Device.info `elk_device_info`, Device.points `elk_device_point_at`, Device.actions `elk_device_action_at`, Device.set_action_param/get_action_param `elk_device_set_action_param`/`elk_device_get_action_param`, Context.serve
 `elk_endpoint_create`, Context.serve_config `elk_endpoint_create_from_config`, Context.config_endpoint_faults `elk_config_endpoint_fault`, Endpoint.step/run/stop/close
@@ -1312,6 +1312,42 @@ class RtuTiming(NamedTuple):
     gap_ms: int
 
 
+def _value_c(value) -> "_lib.ValueC":
+    """@brief An elk_value_t for a Python bool, int, float or str."""
+    out = _lib.ValueC()
+    if isinstance(value, bool):
+        out.type, out.value.as_bool = ValueType.BOOL, value
+    elif isinstance(value, int):
+        if value >= 0:
+            out.type, out.value.as_u64 = ValueType.U64, value
+        else:
+            out.type, out.value.as_s64 = ValueType.S64, value
+    elif isinstance(value, float):
+        out.type, out.value.as_f64 = ValueType.F64, value
+    elif isinstance(value, str):
+        out.type, out.text = ValueType.STRING, value.encode("latin-1")
+    else:
+        raise TypeError(f"a value is a bool, an int, a float or a str, not {type(value).__name__}")
+    return out
+
+
+def _value_out():
+    """@brief An elk_value_t to read into, and the buffer its text goes to (2 * 123 + 1 bytes hold any)."""
+    buf = ctypes.create_string_buffer(2 * 123 + 1)
+    out = _lib.ValueC(text_size=len(buf))
+    out.text = ctypes.cast(buf, ctypes.c_char_p)
+    return out, buf
+
+
+def _value_py(value: "_lib.ValueC", buf):
+    """@brief The Python bool, int, float or str of a value read with _value_out()."""
+    kind = ValueType(value.type & 0xFF)
+    if kind == ValueType.STRING:
+        return buf.value.decode("latin-1")
+    number = getattr(value.value, "as_" + kind.name.lower())
+    return bool(number) if kind == ValueType.BOOL else number
+
+
 def _fail(handle, code, default):
     """Builds the ElkError for a failed call: the message the C library kept for `handle`
     (None for the context-free probe), with `code` as its status."""
@@ -1618,63 +1654,66 @@ class Device:
                               "not fit, or the point is driven by a machine or the host")
 
     @_locked
-    def get_value(self, space, address) -> float:
+    def get_value(self, space, address):
         """@brief The decoded value of the point that starts at `address`.
         @param space The table.
         @param address First address of the point.
-        @return The value as a float (bits 0.0 or 1.0).
-        @throws ElkError If no point starts there, or it is a string (use get_string()).
+        @return A bool for a bit point, an int for an integer point, a float for a float point, a str
+                (Latin-1) for a string point.
+        @throws ElkError If no point starts there.
         """
         space = int(_coerce(Space, space, "space"))
         address = _u(address, "address", 65536)
-        out = ctypes.c_double()
+        out, buf = _value_out()
         if lib.elk_device_get_value(self._live(), space, address, ctypes.byref(out)):
             raise ElkError(f"no point starts at {Space(space).name.lower()} {address}")
-        return out.value
+        return _value_py(out, buf)
 
     @_locked
-    def set_value(self, space, address, value: float) -> None:
+    def set_value(self, space, address, value) -> None:
         """@brief Sets the decoded value of the point that starts at `address` from the host.
 
-        The point becomes host-owned: a ramp or model stops moving it and a later client write does not
-        change it. This is how a test or simulation drives a process value. `read_only` is ignored.
+        A numeric point becomes host-owned: a ramp or model stops moving it and a later client write does
+        not change it. This is how a test or simulation drives a process value. `read_only` is ignored.
+        A string point is not made host-owned: clients can still write it.
         @param space The table.
         @param address First address of the point.
-        @param value The new value.
-        @throws ElkError If no point starts there, the value does not fit the type, it is outside the point's range, or it is a string (use set_string()).
+        @param value A bool or a number (nonzero is on for a bit point), or a str for a string point.
+        @throws ElkError If no point starts there, the value does not suit the point (its kind, its range,
+                an integer above 2^53, a text longer than its registers).
         """
         space = int(_coerce(Space, space, "space"))
         address = _u(address, "address", 65536)
-        code = lib.elk_device_set_value(self._live(), space, address, float(value))
+        code = lib.elk_device_set_value(self._live(), space, address, ctypes.byref(_value_c(value)))
         if code:
             raise _fail(self._ctx._h, code, f"no point starts at {Space(space).name.lower()} {address}")
 
     @_locked
-    def get_point_value(self, name: str) -> float:
+    def get_point_value(self, name: str):
         """@brief The decoded value of the point called `name`, mapped or not.
 
         This is how the host reaches an unmapped point (`Space.NONE`), which has no table and address.
         @param name The point's name.
-        @return The value as a float (bits 0.0 or 1.0).
-        @throws ElkError If no point has that name, or it is a string.
+        @return The value, as for get_value().
+        @throws ElkError If no point has that name.
         """
-        out = ctypes.c_double()
+        out, buf = _value_out()
         if lib.elk_device_get_point_value(self._live(), str(name).encode(), ctypes.byref(out)):
-            raise ElkError(f"no numeric point named {name!r}")
-        return out.value
+            raise ElkError(f"no point named {name!r}")
+        return _value_py(out, buf)
 
     @_locked
-    def set_point_value(self, name: str, value: float) -> None:
+    def set_point_value(self, name: str, value) -> None:
         """@brief Sets the decoded value of the point called `name` from the host, mapped or not.
 
-        Like set_value(): the point becomes host-owned and no callback or action runs.
+        Like set_value(): a numeric point becomes host-owned and no callback or action runs.
         @param name The point's name.
-        @param value The new value.
-        @throws ElkError If no point has that name, or it is a string.
+        @param value The new value, as for set_value().
+        @throws ElkError If no point has that name, or the value does not suit it.
         """
-        code = lib.elk_device_set_point_value(self._live(), str(name).encode(), float(value))
+        code = lib.elk_device_set_point_value(self._live(), str(name).encode(), ctypes.byref(_value_c(value)))
         if code:
-            raise _fail(self._ctx._h, code, f"no numeric point named {name!r}")
+            raise _fail(self._ctx._h, code, f"no point named {name!r}")
 
     @_locked
     def set_any_unit(self, on: bool = True) -> None:
@@ -2250,35 +2289,6 @@ class Device:
             raise ElkError("no such CANopen object, or the range is outside it")
 
     @_locked
-    def get_string(self, space, address) -> str:
-        """@brief The text of the string point at `address`, up to its first NUL byte.
-        @param space The table (holding or input).
-        @param address First address of the point.
-        @return The text; bytes are decoded as Latin-1.
-        @throws ElkError If no string point starts there.
-        """
-        space = int(_coerce(Space, space, "space"))
-        address = _u(address, "address", 65536)
-        buf = ctypes.create_string_buffer(2 * 123 + 1)
-        if lib.elk_device_get_string(self._live(), space, address, buf, len(buf)):
-            raise ElkError(f"no string point starts at {Space(space).name.lower()} {address}")
-        return buf.value.decode("latin-1")
-
-    @_locked
-    def set_string(self, space, address, text: str) -> None:
-        """@brief Replaces the text of a string point, NUL padded. Clients can still write it unless it is `read_only`.
-        @param space The table.
-        @param address First address of the point.
-        @param text The new text (Latin-1).
-        @throws ElkError If no string point starts there, or the text is longer than its registers.
-        """
-        space = int(_coerce(Space, space, "space"))
-        address = _u(address, "address", 65536)
-        if lib.elk_device_set_string(self._live(), space, address, text.encode("latin-1")):
-            raise ElkError(f"no string point starts at {Space(space).name.lower()} {address}, "
-                              "or the text is longer than its registers")
-
-    @_locked
     def info(self) -> DeviceInfo:
         """@brief Describes the device: name, unit id, point counts, configured faults and custom function codes.
         @return A DeviceInfo.
@@ -2305,7 +2315,7 @@ class Device:
 
     @_locked
     def points(self) -> List[PointInfo]:
-        """@brief Describes every point of the device in definition order; read values with get_value() or get_string().
+        """@brief Describes every point of the device in definition order; read values with get_value().
         @return A list of PointInfo.
         """
         out = []
@@ -4644,7 +4654,7 @@ def _set_range(p, limits, start):
     for v in (lo, hi, start):
         _set_static_value(scratch, v)
         triple.append(getattr(scratch.value, name))
-    target = getattr(p.value.range, name)
+    target = getattr(p.range, name)
     target.min, target.max, target.start = triple
     p.type |= RANGED
 
@@ -4653,7 +4663,7 @@ def _range_of(c):
     """@brief `(min, max)` of an elk_point_t read back from the library, or None."""
     if not c.type & RANGED:
         return None
-    limits = getattr(c.value.range, "as_" + ValueType(c.type & 0xFF).name.lower())
+    limits = getattr(c.range, "as_" + ValueType(c.type & 0xFF).name.lower())
     return (limits.min, limits.max)
 
 

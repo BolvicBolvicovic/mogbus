@@ -197,9 +197,9 @@ TEST(ApiBuildCreatesDevicesPointsAndEndpoint)
 	dev = elk_find_device(ctx, 7);
 	ASSERT(dev != NULL);
 	ASSERT_EQ(strcmp(elk_device_endpoint_at(dev, 0), "ep"), 0);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &value), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &value), ELK_OK);
 	ASSERT_EQ(value, 42);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_INPUT, 3, &value), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_INPUT, 3, &value), ELK_OK);
 	ASSERT_EQ(value, 9);
 	ASSERT_EQ(elk_endpoint_options(elk_endpoint_at(ctx, 0), &actual), ELK_OK);
 	ASSERT(actual.port != 0);
@@ -823,7 +823,7 @@ TEST(ApiEveryTypeStartsFromItsOwnValueMember)
 		p.id.modbus.space   = ELK_HOLDING;
 		p.id.modbus.address = 4 * i;
 		ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-		ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 4 * i, &v), ELK_OK);
+		ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 4 * i, &v), ELK_OK);
 		ASSERT_MSG(v == cases[i].expected, "case %u: %f", i, v);
 	}
 }
@@ -856,27 +856,27 @@ TEST(ApiDevicesPointsAndValues)
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
 
 	ASSERT_EQ(elk_device_read(dev, ELK_HOLDING, 0, 1, words) == ELK_OK && words[0] == 42);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_INPUT, 10, &v) == ELK_OK && v == 1.5);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_COIL, 3, &v) == ELK_OK && v == 1.0);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 20, &v) == ELK_OK && v == 5.0);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 1, &v) != ELK_OK);	/* undefined */
+	ASSERT_EQ(ts_get_number(dev, ELK_INPUT, 10, &v) == ELK_OK && v == 1.5);
+	ASSERT_EQ(ts_get_number(dev, ELK_COIL, 3, &v) == ELK_OK && v == 1.0);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 20, &v) == ELK_OK && v == 5.0);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 1, &v) != ELK_OK);	/* undefined */
 	ASSERT_EQ(elk_device_read(dev, ELK_HOLDING, 0, 2, words) != ELK_OK);	/* 1 is undefined */
 
 	/* A raw write behaves like a client write; the point stays writable. */
 	words[0] = 99;
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, words), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 99);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 99);
 	words[0] = 2;
 	ASSERT_EQ(elk_device_write(dev, ELK_COIL, 3, 1, words) != ELK_OK);	/* bits are 0/1 */
 
 	/* set_value claims the point for the host, also on read-only spaces. */
-	ASSERT_EQ(elk_device_set_value(dev, ELK_INPUT, 10, -2.25), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_INPUT, 10, &v) == ELK_OK && v == -2.25);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_COIL, 3, 0), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_COIL, 3, &v) == ELK_OK && v == 0.0);
+	ASSERT_EQ(ts_set_number(dev, ELK_INPUT, 10, -2.25), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_INPUT, 10, &v) == ELK_OK && v == -2.25);
+	ASSERT_EQ(ts_set_number(dev, ELK_COIL, 3, 0), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_COIL, 3, &v) == ELK_OK && v == 0.0);
 	words[0] = 1;
 	ASSERT_EQ(elk_device_write(dev, ELK_COIL, 3, 1, words) != ELK_OK);	/* host-owned now */
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 5, 1) != ELK_OK);	/* no point there */
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 5, 1) != ELK_OK);	/* no point there */
 }
 
 TEST(ApiReadOnlyPointsRefuseClientsButNotTheHost)
@@ -893,9 +893,9 @@ TEST(ApiReadOnlyPointsRefuseClientsButNotTheHost)
 	ASSERT_EQ(elk_device_add_point(dev, &p) != ELK_OK);
 
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, words), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 77);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, 12), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 12);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 77);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 0, 12), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 12);
 }
 
 TEST(ApiClockPointsShowTheWallClock)
@@ -907,7 +907,7 @@ TEST(ApiClockPointsShowTheWallClock)
 	double		v = 0;
 
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &v) == ELK_OK && v >= 2024);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &v) == ELK_OK && v >= 2024);
 	p.id.modbus.address     = 1;
 	p.clock_field = ELK_CLOCK_UNIX;
 	ASSERT_EQ(elk_device_add_point(dev, &p) != ELK_OK);
@@ -943,7 +943,7 @@ test_hook(void* user, elk_device_t* dev, const elk_access_t* a)
 	{
 		hook_log.reads++;
 		if (!hook_log.answer)
-			elk_device_set_value(dev, ELK_HOLDING, 0, hook_log.refresh);
+			ts_set_number(dev, ELK_HOLDING, 0, hook_log.refresh);
 	}
 	else
 		hook_log.writes++;
@@ -1082,7 +1082,7 @@ TEST(ApiAccessHookIsSkippedForBadRangesAndHostCalls)
 	ASSERT_EQ(hook_pdu(dev, undefined_write, sizeof(undefined_write), resp) == 2 && resp[1] == 2);
 	ASSERT_EQ(hook_pdu(dev, read_only_write, sizeof(read_only_write), resp) == 2 && resp[1] == 2);
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, &word), ELK_OK);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 1, 3), ELK_OK);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 1, 3), ELK_OK);
 	ASSERT_EQ(elk_device_read(dev, ELK_HOLDING, 0, 1, &word), ELK_OK);
 	ASSERT_EQ(hook_log.calls, 0);
 }
@@ -1123,7 +1123,7 @@ test_written(void* user, elk_device_t* dev, const elk_access_t* a)
 			memcpy(written_log.values[n], a->values, (a->count < 8 ? a->count : 8) * sizeof(uint16_t));
 	}
 	if (written_log.reentrant)
-		(void)elk_device_set_value(dev, ELK_HOLDING, 3, written_log.calls);
+		(void)ts_set_number(dev, ELK_HOLDING, 3, written_log.calls);
 }
 
 TEST(ApiWrittenHookRunsAfterEachClientWriteFunction)
@@ -1169,7 +1169,7 @@ TEST(ApiWrittenHookRunsAfterEachClientWriteFunction)
 
 	/* the hook's own host writes did not recurse, and reads are not notified */
 	ASSERT_EQ(hook_pdu(dev, read, sizeof(read), resp) == 4 && written_log.calls == 6);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 3, &v) == ELK_OK && v == 6);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 3, &v) == ELK_OK && v == 6);
 }
 
 TEST(ApiWrittenHookRunsOncePerFileRecordSubRequest)
@@ -1231,7 +1231,7 @@ TEST(ApiWrittenHookIsSkippedForVetoesExceptionsAndHostWrites)
 	ASSERT_EQ(hook_pdu(dev, read_only, sizeof(read_only), resp) == 2 && resp[1] == 2);
 	ASSERT_EQ(hook_pdu(dev, bad_value, sizeof(bad_value), resp) == 2 && resp[1] == 3);
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, &word), ELK_OK);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 1, 3), ELK_OK);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 1, 3), ELK_OK);
 	ASSERT_EQ(written_log.calls, 0);
 
 	ASSERT_EQ(hook_pdu(dev, write, sizeof(write), resp) == 5 && written_log.calls == 1);
@@ -1304,10 +1304,10 @@ log_point(void* user, elk_device_t* dev, const elk_access_t* a)
 	if (a->kind == ELK_ACCESS_READ &&
 	    point_log.refresh &&
 	    (int)(intptr_t)user == TAG_HOLDING_0)
-		(void)elk_device_set_value(dev, ELK_HOLDING, 0, point_log.refresh);
+		(void)ts_set_number(dev, ELK_HOLDING, 0, point_log.refresh);
 	if (a->kind == ELK_ACCESS_WRITE &&
 	    point_log.reentrant)
-		(void)elk_device_set_value(dev, ELK_HOLDING, 3, point_log.calls);
+		(void)ts_set_number(dev, ELK_HOLDING, 3, point_log.calls);
 	if (n >= POINT_LOG_MAX)
 		return;
 	point_log.tags[n] = (int)(intptr_t)user;
@@ -1378,20 +1378,20 @@ TEST(ApiUnmappedPointsAreReachedByName)
 	ASSERT_EQ(elk_device_add_point(dev, &scratch), ELK_OK);
 	ASSERT_EQ(elk_device_add_point(dev, &flag), ELK_OK);
 	ASSERT_EQ(elk_device_add_point(dev, &mapped), ELK_OK);
-	ASSERT_EQ(elk_device_get_point_value(dev, "scratch", &out), ELK_OK);
+	ASSERT_EQ(ts_get_point_number(dev, "scratch", &out), ELK_OK);
 	ASSERT_EQ(out, 1.5);
-	ASSERT_EQ(elk_device_set_point_value(dev, "scratch", -7.25), ELK_OK);
-	ASSERT_EQ(elk_device_get_point_value(dev, "scratch", &out), ELK_OK);
+	ASSERT_EQ(ts_set_point_number(dev, "scratch", -7.25), ELK_OK);
+	ASSERT_EQ(ts_get_point_number(dev, "scratch", &out), ELK_OK);
 	ASSERT_EQ(out, -7.25);
-	ASSERT_EQ(elk_device_set_point_value(dev, "flag", 3), ELK_OK);
-	ASSERT_EQ(elk_device_get_point_value(dev, "flag", &out), ELK_OK);
+	ASSERT_EQ(ts_set_point_number(dev, "flag", 3), ELK_OK);
+	ASSERT_EQ(ts_get_point_number(dev, "flag", &out), ELK_OK);
 	ASSERT_EQ(out, 1.0);
-	ASSERT_EQ(elk_device_set_point_value(dev, "mapped", 12), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 4, &out), ELK_OK);
+	ASSERT_EQ(ts_set_point_number(dev, "mapped", 12), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 4, &out), ELK_OK);
 	ASSERT_EQ(out, 12.0);
-	ASSERT_EQ(elk_device_get_point_value(dev, "nosuch", &out), ELK_ERR_INVALID);
-	ASSERT_EQ(elk_device_set_point_value(dev, "nosuch", 1), ELK_ERR_INVALID);
-	ASSERT_EQ(elk_device_get_point_value(dev, NULL, &out), ELK_ERR_INVALID);
+	ASSERT_EQ(ts_get_point_number(dev, "nosuch", &out), ELK_ERR_INVALID);
+	ASSERT_EQ(ts_set_point_number(dev, "nosuch", 1), ELK_ERR_INVALID);
+	ASSERT_EQ(ts_get_point_number(dev, NULL, &out), ELK_ERR_INVALID);
 
 	/* A callback on a point no client can reach could never run: refused like the config does. */
 	with_hook.name    = "hooked";
@@ -1522,7 +1522,7 @@ TEST(ApiPointOnWriteRunsAfterEachClientWriteFunction)
 
 	/* the callback's own host write did not recurse, and reads are not notified */
 	ASSERT_EQ(point_pdu(dev, read, sizeof(read), resp) == 4 && point_log.calls == 7);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 3, &v) == ELK_OK && v == 7);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 3, &v) == ELK_OK && v == 7);
 }
 
 TEST(ApiPointOnWriteRunsBeforeOnReadForReadWriteMultiple)
@@ -1613,9 +1613,9 @@ TEST(ApiPointCallbacksAreSkippedForHostCallsAndExceptions)
 
 	/* host reads and writes see the stored value, with no callback */
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, &word), ELK_OK);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 1, 3), ELK_OK);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 1, 3), ELK_OK);
 	ASSERT_EQ(elk_device_read(dev, ELK_HOLDING, 0, 1, &word), ELK_OK);
-	ASSERT_EQ(elk_device_get_string(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
+	ASSERT_EQ(ts_get_text(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
 	ASSERT_EQ(point_log.calls, 0);
 }
 
@@ -1827,7 +1827,7 @@ TEST(ApiServesDevicesOverTcpAndRejectsBadServers)
 	ASSERT_EQ(len == 4 && resp[2] == 0x12 && resp[3] == 0x34);
 
 	/* A host change shows up on the wire. */
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, 0x4321), ELK_OK);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 0, 0x4321), ELK_OK);
 	ASSERT_EQ(ts_mbap_send(fd, 1, 8, READ_HOLDING, sizeof(READ_HOLDING)));
 	ASSERT_EQ(pump(endpoint, fd));
 	ASSERT_EQ(ts_mbap_recv(fd, 1, 8, resp, &len, 1000));
@@ -2351,7 +2351,7 @@ TEST(ApiLoadsConfigText)
 	ASSERT_EQ(elk_load_config_text(ts_ctx, "(device \"dev-3\" (id (modbus 3)) (point \"holding-0\" (id (modbus (holding 0))) readable writable (statik 1)))"), ELK_ERR_CONFIG);
 	ASSERT_EQ(elk_device_count(ts_ctx), (size_t)0);
 	ASSERT_EQ(elk_load_config_text(ts_ctx, "(device \"dev-3\" (id (modbus 3)) (point \"holding-0\" (id (modbus (holding 0))) readable writable (static 9)))"), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(elk_find_device(ts_ctx, 3), ELK_HOLDING, 0, &v), ELK_OK);
+	ASSERT_EQ(ts_get_number(elk_find_device(ts_ctx, 3), ELK_HOLDING, 0, &v), ELK_OK);
 	ASSERT_EQ(v, 9.0);
 	ASSERT_EQ(elk_load_config(ts_ctx, NULL), ELK_ERR_CONFIG);
 }
@@ -2409,7 +2409,7 @@ TEST(ApiLoadsConfigAndServesFromIt)
 	ASSERT_EQ(elk_load_config(ts_ctx, "/nonexistent/elk.scm") != ELK_OK && elk_last_error(ts_ctx)[0]);
 	ASSERT_EQ(elk_load_config(ts_ctx, path), ELK_OK);
 	dev = elk_find_device(ts_ctx, 4);
-	ASSERT_EQ(dev != NULL && elk_device_get_value(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 77);
+	ASSERT_EQ(dev != NULL && ts_get_number(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 77);
 
 	/* Loading again would duplicate unit 4: rejected, context unchanged. */
 	ASSERT_EQ(elk_load_config(ts_ctx, path) != ELK_OK && strstr(elk_last_error(ts_ctx), "unit id 4"));
@@ -2730,28 +2730,28 @@ TEST(ApiRangedPointsKeepTheirLimitsAndStart)
 
 	/* Distinct min, start and max, so a reader that mixes up the shared bytes of `value` fails. */
 	elk_point_t	u = { .id.modbus = { .space = ELK_HOLDING, .address = 0 }, .type = ELK_TYPE_U16 | ELK_RANGED,
-			      .value.range.as_u16 = { .min = 10, .max = 90, .start = 37 }, .readable = true };
+			      .range.as_u16 = { .min = 10, .max = 90, .start = 37 }, .readable = true };
 	elk_point_t	f = { .id.modbus = { .space = ELK_HOLDING, .address = 2 }, .type = ELK_TYPE_F32 | ELK_RANGED,
-			      .value.range.as_f32 = { .min = -1.5f, .max = 8.5f, .start = 2.25f }, .readable = true };
+			      .range.as_f32 = { .min = -1.5f, .max = 8.5f, .start = 2.25f }, .readable = true };
 	elk_point_t	r = { .id.modbus = { .space = ELK_HOLDING, .address = 4 }, .type = ELK_TYPE_S16 | ELK_RANGED,
 			      .kind = ELK_POINT_RAMP, .ramp = { .from = -5, .to = 5, .step = 1, .every_ms = 100 },
-			      .value.range.as_s16 = { .min = -10, .max = 10, .start = 0 } };
+			      .range.as_s16 = { .min = -10, .max = 10, .start = 0 } };
 
 	ASSERT_EQ(elk_device_add_point(dev, &u), ELK_OK);
 	ASSERT_EQ(elk_device_add_point(dev, &f), ELK_OK);
 	ASSERT_EQ(elk_device_add_point(dev, &r), ELK_OK);
 	ASSERT_EQ(elk_device_point_at(dev, 0, &back), true);
 	ASSERT_EQ(back.type, ELK_TYPE_U16 | ELK_RANGED);
-	ASSERT_EQ(back.value.range.as_u16.min, 10);
-	ASSERT_EQ(back.value.range.as_u16.start, 37);
-	ASSERT_EQ(back.value.range.as_u16.max, 90);
+	ASSERT_EQ(back.range.as_u16.min, 10);
+	ASSERT_EQ(back.range.as_u16.start, 37);
+	ASSERT_EQ(back.range.as_u16.max, 90);
 	ASSERT_EQ(elk_device_point_at(dev, 1, &back), true);
-	ASSERT_EQ(back.value.range.as_f32.min, -1.5f);
-	ASSERT_EQ(back.value.range.as_f32.start, 2.25f);
+	ASSERT_EQ(back.range.as_f32.min, -1.5f);
+	ASSERT_EQ(back.range.as_f32.start, 2.25f);
 	ASSERT_EQ(elk_device_point_at(dev, 2, &back), true);
 	ASSERT_EQ(back.kind, ELK_POINT_RAMP);
-	ASSERT_EQ(back.value.range.as_s16.start, 0);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &out), ELK_OK);
+	ASSERT_EQ(back.range.as_s16.start, 0);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &out), ELK_OK);
 	ASSERT_EQ(out, 37.0);
 
 	/* A plain type is not a flagged one: the register codecs refuse the flag. */
@@ -2762,10 +2762,10 @@ TEST(ApiRangedPointsKeepTheirLimitsAndStart)
 	elk_point_t	bad = u;
 
 	bad.id.modbus.address = 10;
-	bad.value.range.as_u16 = (__typeof__(bad.value.range.as_u16)){ .min = 50, .max = 40, .start = 45 };
+	bad.range.as_u16 = (__typeof__(bad.range.as_u16)){ .min = 50, .max = 40, .start = 45 };
 	ASSERT_EQ(elk_device_add_point(dev, &bad), ELK_ERR_INVALID);
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "min <= max") != NULL);
-	bad.value.range.as_u16 = (__typeof__(bad.value.range.as_u16)){ .min = 10, .max = 90, .start = 91 };
+	bad.range.as_u16 = (__typeof__(bad.range.as_u16)){ .min = 10, .max = 90, .start = 91 };
 	ASSERT_EQ(elk_device_add_point(dev, &bad), ELK_ERR_INVALID);
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "start value is outside the range") != NULL);
 	bad = r;
@@ -2775,14 +2775,14 @@ TEST(ApiRangedPointsKeepTheirLimitsAndStart)
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "ramp from and to") != NULL);
 	bad = (elk_point_t){ .id.modbus = { .space = ELK_HOLDING, .address = 10 }, .type = ELK_TYPE_U16 | ELK_RANGED,
 			     .kind = ELK_POINT_SINE, .sine = { .offset = 50, .amplitude = 45, .period_ms = 1000 },
-			     .value.range.as_u16 = { .min = 10, .max = 90 } };
+			     .range.as_u16 = { .min = 10, .max = 90 } };
 	ASSERT_EQ(elk_device_add_point(dev, &bad), ELK_ERR_INVALID);
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "sine offset +- amplitude") != NULL);
 	bad.sine.amplitude = 40;
 	ASSERT_EQ(elk_device_add_point(dev, &bad), ELK_OK);
 	bad = (elk_point_t){ .id.modbus = { .space = ELK_HOLDING, .address = 11 }, .type = ELK_TYPE_U16 | ELK_RANGED,
 			     .kind = ELK_POINT_LAG, .lag = { .target = 95, .tau_ms = 1000 },
-			     .value.range.as_u16 = { .min = 10, .max = 90 } };
+			     .range.as_u16 = { .min = 10, .max = 90 } };
 	ASSERT_EQ(elk_device_add_point(dev, &bad), ELK_ERR_INVALID);
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "lag goal") != NULL);
 	bad.lag.target  = 50;
@@ -2801,11 +2801,11 @@ TEST(ApiHostWritesAndTheModelStayInsideARange)
 	elk_device_t*	dev = NULL;
 	elk_point_t	level = { .id.modbus = { .space = ELK_HOLDING, .address = 0 }, .name = "level",
 				  .type = ELK_TYPE_U16 | ELK_RANGED, .readable = true,
-				  .value.range.as_u16 = { .min = 10, .max = 90, .start = 37 } };
+				  .range.as_u16 = { .min = 10, .max = 90, .start = 37 } };
 	elk_point_t	noisy = { .id.modbus = { .space = ELK_HOLDING, .address = 2 }, .type = ELK_TYPE_U16 | ELK_RANGED,
 				  .kind = ELK_POINT_RAMP, .ramp = { .from = 20, .to = 80, .step = 1, .every_ms = 10 },
 				  .noise = { .amplitude = 60, .every_ms = 1 },
-				  .value.range.as_u16 = { .min = 10, .max = 90 } };
+				  .range.as_u16 = { .min = 10, .max = 90 } };
 	uint16_t	regs[1];
 	double		value = 0;
 
@@ -2816,15 +2816,15 @@ TEST(ApiHostWritesAndTheModelStayInsideARange)
 	regs[0] = 95;
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, regs), ELK_ERR_INVALID);
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "outside its range") != NULL);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, 9), ELK_ERR_INVALID);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 0, 9), ELK_ERR_INVALID);
 	ASSERT_EQ(strstr(elk_last_error(ts_ctx), "outside the range") != NULL);
-	ASSERT_EQ(elk_device_set_point_value(dev, "level", 91), ELK_ERR_INVALID);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &value), ELK_OK);
+	ASSERT_EQ(ts_set_point_number(dev, "level", 91), ELK_ERR_INVALID);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &value), ELK_OK);
 	ASSERT_EQ(value, 37.0);
 	regs[0] = 90;
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 0, 1, regs), ELK_OK);
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, 10), ELK_OK);
-	ASSERT_EQ(elk_device_set_point_value(dev, "level", 55), ELK_OK);
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 0, 10), ELK_OK);
+	ASSERT_EQ(ts_set_point_number(dev, "level", 55), ELK_OK);
 
 	/* A ramp with noise much wider than its range saturates at the limits instead of leaving them. */
 	for (int i = 0; i < 50; i++)
@@ -2854,7 +2854,7 @@ TEST(ApiRemovedDevicesAreReusedAndStartClean)
 		ASSERT_EQ(info.point_count[ELK_HOLDING], 0);
 		ASSERT_EQ(elk_device_read(dev, ELK_HOLDING, 7, 1, &word), ELK_ERR_INVALID);	/* nothing of the last one */
 		ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-		ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 7, 321), ELK_OK);
+		ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 7, 321), ELK_OK);
 		ASSERT_EQ(elk_remove_device(dev), ELK_OK);
 	}
 	ASSERT_EQ(elk_device_count(ts_ctx), 0);
@@ -3201,6 +3201,68 @@ TEST(ApiConfigOptionsAreUnavailableWithoutConfigSupport)
 }
 #endif
 
+TEST(ApiDeviceValuesAreTaggedByTheTypeOfThePoint)
+{
+	elk_device_t*	dev;
+	elk_value_t	value = { 0 };
+	char		text[16] = { 0 };
+
+	ASSERT_EQ(ts_ctx != NULL);
+	elk_add_device(ts_ctx, &(elk_protocol_ids_t){ .modbus = { .address = 1 } }, NULL, &dev);
+	ASSERT_EQ(dev != NULL);
+	ASSERT_EQ(elk_device_add_point(dev, &(elk_point_t){ .id.modbus = { ELK_COIL, 0 }, .type = ELK_TYPE_BOOL,
+							    .readable = true }), ELK_OK);
+	ASSERT_EQ(elk_device_add_point(dev, &(elk_point_t){ .id.modbus = { ELK_HOLDING, 0 }, .type = ELK_TYPE_U32,
+							    .readable = true }), ELK_OK);
+	ASSERT_EQ(elk_device_add_point(dev, &(elk_point_t){ .id.modbus = { ELK_HOLDING, 2 }, .type = ELK_TYPE_S16,
+							    .readable = true }), ELK_OK);
+	ASSERT_EQ(elk_device_add_point(dev, &(elk_point_t){ .id.modbus = { ELK_HOLDING, 3 }, .type = ELK_TYPE_F32,
+							    .readable = true }), ELK_OK);
+	ASSERT_EQ(elk_device_add_point(dev, &(elk_point_t){ .id.modbus = { ELK_HOLDING, 5 }, .type = ELK_TYPE_STRING,
+							    .length = 2, .text = "AB", .readable = true }), ELK_OK);
+
+	/* A bit takes a bool or any number (nonzero is on) and reads back as a bool. */
+	ASSERT_EQ(elk_device_set_value(dev, ELK_COIL, 0, &ELK_BOOL(true)), ELK_OK);
+	ASSERT_EQ(elk_device_get_value(dev, ELK_COIL, 0, &value), ELK_OK);
+	ASSERT_EQ(value.type, ELK_TYPE_BOOL);
+	ASSERT_EQ(value.value.as_bool, true);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_COIL, 0, &ELK_U16(0)), ELK_OK);
+	ASSERT_EQ(elk_device_get_value(dev, ELK_COIL, 0, &value), ELK_OK);
+	ASSERT_EQ(value.value.as_bool, false);
+
+	/* A point reads back in its own type, whatever type was written. */
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, &ELK_F64(4000000000.0)), ELK_OK);
+	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &value), ELK_OK);
+	ASSERT_EQ(value.type, ELK_TYPE_U32);
+	ASSERT_EQ(value.value.as_u32, 4000000000u);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 2, &ELK_S64(-12)), ELK_OK);
+	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 2, &value), ELK_OK);
+	ASSERT_EQ(value.type, ELK_TYPE_S16);
+	ASSERT_EQ(value.value.as_s16, -12);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 3, &ELK_F32(1.5f)), ELK_OK);
+	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 3, &value), ELK_OK);
+	ASSERT_EQ(value.type, ELK_TYPE_F32);
+	ASSERT_EQ(value.value.as_f32, 1.5f);
+
+	/* A string point takes and gives text, and only text. */
+	value = (elk_value_t){ .type = ELK_TYPE_STRING, .text = text, .text_size = sizeof(text) };
+	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 5, &value), ELK_OK);
+	ASSERT_EQ(text, "AB");
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 5, &ELK_TEXT("XY")), ELK_OK);
+	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 5, &value), ELK_OK);
+	ASSERT_EQ(text, "XY");
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 5, &ELK_TEXT("TOO LONG")), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 5, &ELK_U16(1)), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 3, &ELK_TEXT("1")), ELK_ERR_INVALID);
+	value.text_size = 2;
+	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 5, &value), ELK_ERR_INVALID);
+
+	/* Integers above 2^53 are refused, not rounded. */
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, &ELK_U64(9007199254740993ull)), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, &ELK_S64(-9007199254740993ll)), ELK_ERR_INVALID);
+	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 0, NULL), ELK_ERR_INVALID);
+}
+
 TEST(ApiSixtyFourBitByteOrderAndStringPoints)
 {
 	elk_device_t* dev;
@@ -3218,7 +3280,7 @@ TEST(ApiSixtyFourBitByteOrderAndStringPoints)
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
 	ASSERT_EQ(elk_device_read(dev, ELK_HOLDING, 0, 4, w), ELK_OK);
 	ASSERT_EQ(w[0] == 0 && w[1] == 0x0100 && w[2] == 0 && w[3] == 0);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 4294967296.0);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 0, &v) == ELK_OK && v == 4294967296.0);
 	p = (elk_point_t){ .id.modbus.space = ELK_HOLDING, .id.modbus.address = 4, .type = ELK_TYPE_F64,
 			      .value.as_f64 = -2.5, .word_order = ELK_WORDS_LOW_FIRST, .readable = true };
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
@@ -3226,27 +3288,27 @@ TEST(ApiSixtyFourBitByteOrderAndStringPoints)
 	ASSERT_EQ(w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 0xC004);
 	p = (elk_point_t){ .id.modbus.space = ELK_HOLDING, .id.modbus.address = 8, .type = ELK_TYPE_S64, .value.as_s64 = -1, .readable = true };
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 8, &v) == ELK_OK && v == -1);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 8, &v) == ELK_OK && v == -1);
 
 	p = (elk_point_t){ .id.modbus.space = ELK_HOLDING, .id.modbus.address = 20, .type = ELK_TYPE_STRING,
 			      .length = 4, .text = "SN-1234", .readable = true };
 	ASSERT_EQ(elk_device_add_point(dev, &p), ELK_OK);
-	ASSERT_EQ(elk_device_get_string(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
+	ASSERT_EQ(ts_get_text(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
 	ASSERT_EQ(text, "SN-1234");
-	ASSERT_EQ(elk_device_get_value(dev, ELK_HOLDING, 20, &v) != ELK_OK);	/* a string has no number */
-	ASSERT_EQ(elk_device_set_value(dev, ELK_HOLDING, 20, 1) != ELK_OK);
-	ASSERT_EQ(elk_device_get_string(dev, ELK_HOLDING, 20, text, 4) != ELK_OK);	/* too small */
-	ASSERT_EQ(elk_device_get_string(dev, ELK_HOLDING, 0, text, sizeof(text)) != ELK_OK);	/* not a string */
-	ASSERT_EQ(elk_device_set_string(dev, ELK_HOLDING, 20, "NEW"), ELK_OK);
-	ASSERT_EQ(elk_device_get_string(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
+	ASSERT_EQ(ts_get_number(dev, ELK_HOLDING, 20, &v) != ELK_OK);	/* a string has no number */
+	ASSERT_EQ(ts_set_number(dev, ELK_HOLDING, 20, 1) != ELK_OK);
+	ASSERT_EQ(ts_get_text(dev, ELK_HOLDING, 20, text, 4) != ELK_OK);	/* too small */
+	ASSERT_EQ(ts_get_text(dev, ELK_HOLDING, 0, text, sizeof(text)) != ELK_OK);	/* not a string */
+	ASSERT_EQ(ts_set_text(dev, ELK_HOLDING, 20, "NEW"), ELK_OK);
+	ASSERT_EQ(ts_get_text(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
 	ASSERT_EQ(text, "NEW");
-	ASSERT_EQ(elk_device_set_string(dev, ELK_HOLDING, 20, "123456789") != ELK_OK);	/* > 2*length */
-	ASSERT_EQ(elk_device_set_string(dev, ELK_HOLDING, 21, "A") != ELK_OK);
+	ASSERT_EQ(ts_set_text(dev, ELK_HOLDING, 20, "123456789") != ELK_OK);	/* > 2*length */
+	ASSERT_EQ(ts_set_text(dev, ELK_HOLDING, 21, "A") != ELK_OK);
 	/* A client write still works and shows up in get_string. */
 	w[0] = 0x4F4B;
 	w[1] = w[2] = w[3] = 0;
 	ASSERT_EQ(elk_device_write(dev, ELK_HOLDING, 20, 4, w), ELK_OK);
-	ASSERT_EQ(elk_device_get_string(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
+	ASSERT_EQ(ts_get_text(dev, ELK_HOLDING, 20, text, sizeof(text)), ELK_OK);
 	ASSERT_EQ(text, "OK");
 
 	/* strings are limited to 1..123 registers and need a register table */
@@ -3630,7 +3692,7 @@ station_fn(void* user, elk_device_t* dev, const elk_call_t* call, elk_reply_t* r
 		reply->kind = ELK_REPLY_EXCEPTION;	/* code 0 is not an exception */
 		return;
 	}
-	(void)elk_device_get_value(dev, ELK_HOLDING, 0, &v);
+	(void)ts_get_number(dev, ELK_HOLDING, 0, &v);
 	for (size_t i = 0; i < len; i++)
 		reply->data[i] = data[len - 1 - i];
 	reply->data[len] = (uint8_t)v;
@@ -3665,7 +3727,7 @@ TEST(ApiFunctionAnswersWithTheCallbackReply)
 	ASSERT_EQ(hook_pdu(dev, req, sizeof(req), resp), 5);
 	ASSERT_EQ(resp[0] == 0x41 && resp[1] == 3 && resp[2] == 2 && resp[3] == 1 && resp[4] == 7);
 	ASSERT_EQ(count == 1 && fn_log.code == 0x41 && fn_log.len == 3 && fn_log.data[0] == 1);
-	elk_device_set_value(dev, ELK_HOLDING, 0, 9);
+	ts_set_number(dev, ELK_HOLDING, 0, 9);
 	ASSERT_EQ(hook_pdu(dev, req, sizeof(req), resp) == 5 && resp[4] == 9);
 	ASSERT_EQ(elk_device_info(dev, &info));
 	ASSERT_EQ(info.function_count == 1 && info.functions[0].id.modbus == 0x41 &&
@@ -4212,7 +4274,7 @@ TEST(ApiServersServeTheirAssignedDevicesTogether)
 	ASSERT_EQ(mbap_read(ts_ctx, tcp, false, 2, &exception) == -2 && exception == 0x0B);
 
 	/* The shared device shows a host write on both transports. */
-	ASSERT_EQ(elk_device_set_value(one, ELK_HOLDING, 0, 33), ELK_OK);
+	ASSERT_EQ(ts_set_number(one, ELK_HOLDING, 0, 33), ELK_OK);
 	ASSERT_EQ(mbap_read(ts_ctx, tcp, false, 1, &exception), 33);
 	ASSERT_EQ(mbap_read(ts_ctx, udp, true, 1, &exception), 33);
 

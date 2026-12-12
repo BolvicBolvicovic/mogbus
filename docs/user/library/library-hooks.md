@@ -56,7 +56,7 @@ on_current_read(void* user, elk_device_t* dev, const elk_access_t* a)
 	struct station*	st = user;
 
 	(void)a;
-	elk_device_set_value(dev, ELK_INPUT, IN_CURRENT, st->pump ? 85 : 0);
+	elk_device_set_value(dev, ELK_INPUT, IN_CURRENT, &ELK_U16(st->pump ? 85 : 0));
 }
 ```
 
@@ -76,7 +76,7 @@ In the self-test, an out-of-range setpoint is put back and an accepted one advan
 - The callback runs next to the point's config actions, in address order: for every point the request touches, first its callback, then its `(on-read ...)`/`(on-write ...)` [actions](../config/actions/index.md); a request that spans several points walks them in address order. A device-wide access hook ([below](#the-device-wide-access-hook)) may have ended the request before the point side ran; from there on, only a failing config action still fails the request (exception 04, after it ran).
 - An undefined address, a read-only point or a machine-driven point answers exception 02 without calling anything. That is why the example's read-only site name needs no callback.
 - A callback cannot end the request or answer an exception: a device-wide access hook ([below](#the-device-wide-access-hook)) may veto the whole request before the point side runs, and only a failing config action still fails the request with exception 04 (after it ran). The write stays applied whatever the callback does — which is why the example repairs a bad value with a host write, itself a host call that runs no callback.
-- Host calls never run callbacks: `elk_device_read()`, `elk_device_write()`, `elk_device_set_value()`, `elk_device_get_string()`, the HTTP control API and machines see the stored values, so a callback may call them without triggering itself. A request answered with an exception never runs `on_write`.
+- Host calls never run callbacks: `elk_device_read()`, `elk_device_write()`, `elk_device_set_value()`, `elk_device_get_value()`, the HTTP control API and machines see the stored values, so a callback may call them without triggering itself. A request answered with an exception never runs `on_write`.
 - Built-in faults only alter the response, so `on_write` also runs when the response is then dropped, delayed or corrupted, and a `restart` fault resets the device after the response is built, so the callback has already run. With `broadcast-execute` on, the callback runs once per device.
 - File records (FC 14, 15), FIFO queues (FC 18) and CANopen objects (FC 2B/0D) have no callbacks: the host fills and reads them with `elk_device_*` calls.
 
@@ -165,7 +165,7 @@ elk_device_add_function(st.dev, &(elk_function_t){ .name = "status-block", .id.m
                                                   .fn = status_block, .user = &st });
 ```
 
-`FC_STATUS_BLOCK` is the program's constant for 0x41, `status_block` its callback and `&st` the `user` pointer again. `status_block` gets the call (`call->payload.modbus.data` is one byte, the block id) and writes the reply data into `reply->data`: block id, mode, flags (high, low, running), level in cm, outflow in 0.1 m3/h and the repaired and accepted write counts, read with `elk_device_get_value()` and `elk_device_read()`. It sets `reply->len` to reply, `reply->kind = ELK_REPLY_EXCEPTION` with a `reply->code` to refuse (an unknown block id answers 3) or `ELK_REPLY_NONE` for silence. The request counts in the diagnostic counters and metrics like any other, and faults and listen-only apply. See [functions](../modbus/user-defined-function-codes.md#programmable-from-c-and-python) for the rules (a unique name, a code of 1-127 that is not built in, 8 per device).
+`FC_STATUS_BLOCK` is the program's constant for 0x41, `status_block` its callback and `&st` the `user` pointer again. `status_block` gets the call (`call->payload.modbus.data` is one byte, the block id) and writes the reply data into `reply->data`: block id, mode, flags (high, low, running), level in cm, outflow in 0.1 m3/h and the repaired and accepted write counts, read with `host_number()` (a wrapper of `elk_device_get_value()`) and `elk_device_read()`. It sets `reply->len` to reply, `reply->kind = ELK_REPLY_EXCEPTION` with a `reply->code` to refuse (an unknown block id answers 3) or `ELK_REPLY_NONE` for silence. The request counts in the diagnostic counters and metrics like any other, and faults and listen-only apply. See [functions](../modbus/user-defined-function-codes.md#programmable-from-c-and-python) for the rules (a unique name, a code of 1-127 that is not built in, 8 per device).
 
 ```text
   ok   FC 0x41 returns the status block computed from the live values

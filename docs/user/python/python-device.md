@@ -78,7 +78,7 @@ type and the start value. Things worth noticing:
 The site name is a `string` point: `length` registers of two ASCII characters each, holding or input
 table only, starting with `text`. The call is the third line of `build_station`; `read_only=True`
 makes every Modbus write that touches the point fail with exception 02, while the host can still
-change it with \ref elk::core::Device::set_string "Device.set_string()". The [tutorial](../tutorial/tutorial-serve.md) shows a client
+change it with \ref elk::core::Device::set_value "Device.set_value()" with a `str`. The [tutorial](../tutorial/tutorial-serve.md) shows a client
 trying to write it.
 
 ## A ramp

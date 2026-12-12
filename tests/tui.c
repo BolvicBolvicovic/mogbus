@@ -142,7 +142,7 @@ TEST(ViewLinesPrintTheSnapshotThenOnlyChanges)
 
 	devices[0] = make_device(ts_ctx, 7, 2);
 	tui_render_lines(&tui, devices, 1, true, 1000, f);
-	elk_device_set_value((elk_device_t*)devices[0], ELK_HOLDING, 1, 5);
+	ts_set_number((elk_device_t*)devices[0], ELK_HOLDING, 1, 5);
 	tui_render_lines(&tui, devices, 1, false, 2000, f);
 	rewind(f);
 	n = fread(text, 1, sizeof(text) - 1, f);
